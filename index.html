@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>IDCRent — Property Management</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/dexie@4.0.8/dist/dexie.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="row">
+      <span class="brand">IDCRent</span>
+      <span id="db-status" class="badge badge-warn">Loading...</span>
+    </div>
+    <button id="theme-toggle" class="btn">☀️ Light</button>
+  </header>
+
+  <main>
+    <section class="card">
+      <div class="row">
+        <h2>Phase 1 — Foundation Shell</h2>
+        <span id="backup-status" class="badge badge-warn">Checking...</span>
+      </div>
+      <p class="muted" style="margin-top:6px;">
+        All business records are stored locally on this device using IndexedDB. No cloud database is connected.
+      </p>
+
+      <div class="stat-grid">
+        <div class="stat-box">
+          <div class="stat-label">Buildings</div>
+          <div id="stat-buildings" class="stat-value">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Shops</div>
+          <div id="stat-shops" class="stat-value">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Owners</div>
+          <div id="stat-owners" class="stat-value">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Users</div>
+          <div id="stat-users" class="stat-value">0</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Device Storage & Offline Status</h2>
+      <p id="storage-info" class="muted">Checking browser storage...</p>
+    </section>
+  </main>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
