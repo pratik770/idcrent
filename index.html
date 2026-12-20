@@ -21,40 +21,65 @@
   </header>
 
   <main>
-    <section class="card">
-      <div class="row">
-        <h2>Phase 1 — Foundation Shell</h2>
-        <span id="backup-status" class="badge badge-warn">Checking...</span>
-      </div>
-      <p class="muted" style="margin-top:6px;">
-        All business records are stored locally on this device using IndexedDB. No cloud database is connected.
-      </p>
+    <!-- Dashboard View -->
+    <div id="view-dashboard" class="view active">
+      <section class="card">
+        <div class="row">
+          <h2>Portfolio Overview</h2>
+          <span id="backup-status" class="badge badge-warn">Checking...</span>
+        </div>
+        <p class="muted" style="margin-top:6px;">
+          All business records are stored locally on this device using IndexedDB. No cloud database is connected.
+        </p>
 
-      <div class="stat-grid">
-        <div class="stat-box">
-          <div class="stat-label">Buildings</div>
-          <div id="stat-buildings" class="stat-value">0</div>
+        <div class="stat-grid">
+          <div class="stat-box">
+            <div class="stat-label">Buildings</div>
+            <div id="stat-buildings" class="stat-value">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Shops</div>
+            <div id="stat-shops" class="stat-value">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Owners</div>
+            <div id="stat-owners" class="stat-value">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Users</div>
+            <div id="stat-users" class="stat-value">0</div>
+          </div>
         </div>
-        <div class="stat-box">
-          <div class="stat-label">Shops</div>
-          <div id="stat-shops" class="stat-value">0</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Owners</div>
-          <div id="stat-owners" class="stat-value">0</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Users</div>
-          <div id="stat-users" class="stat-value">0</div>
-        </div>
-      </div>
-    </section>
+      </section>
+    </div>
 
-    <section class="card">
-      <h2>Device Storage & Offline Status</h2>
-      <p id="storage-info" class="muted">Checking browser storage...</p>
-    </section>
+    <!-- Properties View -->
+    <div id="view-properties" class="view"></div>
+
+    <!-- System View -->
+    <div id="view-system" class="view">
+      <section class="card">
+        <h2>Device Storage & Offline Status</h2>
+        <p id="storage-info" class="muted" style="margin-bottom:12px;">Checking browser storage...</p>
+        <button id="check-update-btn" class="btn btn-primary">Check for App Update</button>
+      </section>
+    </div>
   </main>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-view="dashboard">
+      <span>📊</span>
+      <span>Dashboard</span>
+    </button>
+    <button class="nav-btn" data-view="properties">
+      <span>🏢</span>
+      <span>Properties</span>
+    </button>
+    <button class="nav-btn" data-view="system">
+      <span>⚙️</span>
+      <span>System</span>
+    </button>
+  </nav>
 
   <script type="module" src="./js/app.js"></script>
 </body>
