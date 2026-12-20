@@ -144,169 +144,178 @@ export function initTenantsModule(container, refreshCallback) {
 }
 
 export async function renderTenants(container) {
-  const [tenants, shops, buildings, agreements] = await Promise.all([
-    db.tenants.where('is_active').equals(1).toArray(),
-    db.shops.toArray(),
-    db.buildings.where('is_active').equals(1).toArray(),
-    db.agreements.toArray()
-  ]);
+  try {
+    const [tenants, shops, buildings, agreements] = await Promise.all([
+      db.tenants.where('is_active').equals(1).toArray(),
+      db.shops.toArray(),
+      db.buildings.where('is_active').equals(1).toArray(),
+      db.agreements.toArray()
+    ]);
 
-  const tenantMap = Object.fromEntries(tenants.map((t) => [t.id, t]));
-  const shopMap = Object.fromEntries(shops.map((s) => [s.id, s]));
-  const bldMap = Object.fromEntries(buildings.map((b) => [b.id, b]));
-  const vacantShops = shops.filter((s) => s.status === 'vacant');
+    const tenantMap = Object.fromEntries(tenants.map((t) => [t.id, t]));
+    const shopMap = Object.fromEntries(shops.map((s) => [s.id, s]));
+    const bldMap = Object.fromEntries(buildings.map((b) => [b.id, b]));
+    const vacantShops = shops.filter((s) => s.status === 'vacant');
 
-  const tabs = [
-    { id: 'tenants', label: `Tenants (${tenants.length})` },
-    { id: 'agreements', label: `Agreements (${agreements.filter((a) => a.status === 'active').length})` }
-  ];
+    const tabs = [
+      { id: 'tenants', label: `Tenants (${tenants.length})` },
+      { id: 'agreements', label: `Agreements (${agreements.filter((a) => a.status === 'active').length})` }
+    ];
 
-  let bodyHtml = '';
+    let bodyHtml = '';
 
-  if (activeSubTab === 'tenants') {
-    bodyHtml = `
-      <section class="card">
-        <h2>Add Tenant</h2>
-        <form class="form-stack" data-tform="tenant">
-          <label class="field">Tenant Type
-            <select name="tenant_type">
-              <option value="individual">Individual</option>
-              <option value="proprietorship">Sole Proprietorship</option>
-              <option value="partnership">Partnership</option>
-              <option value="company">Private Limited Company</option>
-            </select>
-          </label>
-          <label class="field">Full Name / Contact Person *
-            <input name="name" placeholder="e.g., Ram Bahadur Shrestha" required />
-          </label>
-          <label class="field">Business / Trading Name (Optional)
-            <input name="business_name" placeholder="e.g., Shrestha Electronics" />
-          </label>
-          <label class="field">Mobile Number *
-            <input name="phone" type="tel" placeholder="98XXXXXXXX" required />
-          </label>
-          <label class="field">PAN / VAT Number (Optional)
-            <input name="pan_vat" placeholder="e.g., 601234567" />
-          </label>
-          <label class="field">Address (Optional)
-            <input name="address" placeholder="Ward / City" />
-          </label>
-          <label class="field">Guarantor Name & Phone (Optional)
-            <input name="guarantor" placeholder="Optional" />
-          </label>
-          <label class="field">Notes (Optional)
-            <input name="notes" placeholder="Any remarks" />
-          </label>
-          <button type="submit" class="btn btn-primary">Save Tenant</button>
-        </form>
-      </section>
-      <section class="card">
-        <h2>Tenants (${tenants.length})</h2>
-        <div class="list">
-          ${tenants.length === 0 ? '<p class="muted">No tenants added yet.</p>' : tenants.map((t) => {
-            const activeCount = agreements.filter((a) => a.tenant_id === t.id && a.status === 'active').length;
-            return `
-            <div class="list-item">
-              <div>
-                <div class="list-item-title">${escapeHtml(t.name)} ${t.business_name ? `(${escapeHtml(t.business_name)})` : ''}</div>
-                <div class="list-item-sub">${escapeHtml(t.phone)} · ${escapeHtml(t.tenant_type)} · ${activeCount} active shop(s)</div>
-              </div>
-              <span class="badge ${activeCount > 0 ? 'badge-ok' : 'badge-vacant'}">${activeCount > 0 ? 'Active' : 'No Shop'}</span>
-            </div>`;
-          }).join('')}
-        </div>
-      </section>
+    if (activeSubTab === 'tenants') {
+      bodyHtml = `
+        <section class="card">
+          <h2>Add Tenant</h2>
+          <form class="form-stack" data-tform="tenant">
+            <label class="field">Tenant Type
+              <select name="tenant_type">
+                <option value="individual">Individual</option>
+                <option value="proprietorship">Sole Proprietorship</option>
+                <option value="partnership">Partnership</option>
+                <option value="company">Private Limited Company</option>
+              </select>
+            </label>
+            <label class="field">Full Name / Contact Person *
+              <input name="name" placeholder="e.g., Ram Bahadur Shrestha" required />
+            </label>
+            <label class="field">Business / Trading Name (Optional)
+              <input name="business_name" placeholder="e.g., Shrestha Electronics" />
+            </label>
+            <label class="field">Mobile Number *
+              <input name="phone" type="tel" placeholder="98XXXXXXXX" required />
+            </label>
+            <label class="field">PAN / VAT Number (Optional)
+              <input name="pan_vat" placeholder="e.g., 601234567" />
+            </label>
+            <label class="field">Address (Optional)
+              <input name="address" placeholder="Ward / City" />
+            </label>
+            <label class="field">Guarantor Name & Phone (Optional)
+              <input name="guarantor" placeholder="Optional" />
+            </label>
+            <label class="field">Notes (Optional)
+              <input name="notes" placeholder="Any remarks" />
+            </label>
+            <button type="submit" class="btn btn-primary">Save Tenant</button>
+          </form>
+        </section>
+        <section class="card">
+          <h2>Tenants (${tenants.length})</h2>
+          <div class="list">
+            ${tenants.length === 0 ? '<p class="muted">No tenants added yet.</p>' : tenants.map((t) => {
+              const activeCount = agreements.filter((a) => a.tenant_id === t.id && a.status === 'active').length;
+              return `
+              <div class="list-item">
+                <div>
+                  <div class="list-item-title">${escapeHtml(t.name)} ${t.business_name ? `(${escapeHtml(t.business_name)})` : ''}</div>
+                  <div class="list-item-sub">${escapeHtml(t.phone)} · ${escapeHtml(t.tenant_type)} · ${activeCount} active shop(s)</div>
+                </div>
+                <span class="badge ${activeCount > 0 ? 'badge-ok' : 'badge-vacant'}">${activeCount > 0 ? 'Active' : 'No Shop'}</span>
+              </div>`;
+            }).join('')}
+          </div>
+        </section>
+      `;
+    } else {
+      bodyHtml = `
+        <section class="card">
+          <h2>Create Rental Agreement</h2>
+          ${tenants.length === 0 || vacantShops.length === 0
+            ? '<p class="muted">You need at least one Tenant and one Vacant Shop to create an agreement.</p>'
+            : `
+          <form class="form-stack" data-tform="agreement">
+            <label class="field">Tenant *
+              <select name="tenant_id" required>
+                ${tenants.map((t) => `<option value="${t.id}">${escapeHtml(t.name)}${t.business_name ? ' — ' + escapeHtml(t.business_name) : ''}</option>`).join('')}
+              </select>
+            </label>
+            <label class="field">Vacant Shop *
+              <select name="shop_id" required>
+                ${vacantShops.map((s) => `<option value="${s.id}">${escapeHtml(s.display_code)} (${escapeHtml(bldMap[s.building_id]?.name || 'Building')})</option>`).join('')}
+              </select>
+            </label>
+            <label class="field">Monthly Rent (NPR) *
+              <input name="monthly_rent_npr" type="number" step="0.01" placeholder="25000" required />
+            </label>
+            <label class="field">Security Deposit (NPR)
+              <input name="deposit_npr" type="number" step="0.01" value="0" />
+            </label>
+            <label class="field">Rental Cycle
+              <select name="cycle_type">
+                <option value="BS">Nepali Month (Bikram Sambat)</option>
+                <option value="AD">Gregorian Month (AD)</option>
+                <option value="CUSTOM">Custom Monthly Cycle</option>
+              </select>
+            </label>
+            <label class="field">Due Day of Month
+              <input name="due_day" type="number" min="1" max="32" value="1" required />
+            </label>
+            <label class="field">Grace Period (Days)
+              <input name="grace_days" type="number" min="0" max="60" value="0" />
+            </label>
+            <label class="field">Start Date (AD) *
+              <input name="start_date_ad" type="date" value="${new Date().toISOString().slice(0, 10)}" required />
+            </label>
+            <label class="field">Start Date (BS label, e.g., 2083-09-05)
+              <input name="start_date_bs" placeholder="YYYY-MM-DD (BS)" />
+            </label>
+            <label class="field">End Date (AD, optional)
+              <input name="end_date_ad" type="date" />
+            </label>
+            <label class="field">Opening Rent Balance (NPR, if migrating old dues)
+              <input name="opening_balance_npr" type="number" step="0.01" value="0" />
+            </label>
+            <label class="field">Historical Record Reliability
+              <select name="reliability">
+                <option value="verified">Verified</option>
+                <option value="reconstructed">Reconstructed</option>
+                <option value="estimated">Estimated</option>
+                <option value="unknown">Unknown</option>
+              </select>
+            </label>
+            <label class="field">Notes / Special Terms
+              <input name="notes" placeholder="Escalation, utilities, etc." />
+            </label>
+            <button type="submit" class="btn btn-primary">Activate Agreement</button>
+          </form>`}
+        </section>
+        <section class="card">
+          <h2>Agreements (${agreements.length})</h2>
+          <div class="list">
+            ${agreements.length === 0 ? '<p class="muted">No agreements created yet.</p>' : agreements.map((a) => {
+              const t = tenantMap[a.tenant_id];
+              const s = shopMap[a.shop_id];
+              return `
+              <div class="list-item">
+                <div>
+                  <div class="list-item-title">${escapeHtml(s?.display_code || 'Shop')} · ${escapeHtml(t?.name || 'Tenant')}</div>
+                  <div class="list-item-sub">${formatNPR(a.monthly_rent_paisa)}/mo · Deposit: ${formatNPR(a.security_deposit_paisa)} · ${escapeHtml(a.cycle_type)} day ${a.due_day}</div>
+                </div>
+                <div class="row">
+                  <span class="badge ${a.status === 'active' ? 'badge-ok' : 'badge-vacant'}">${escapeHtml(a.status)}</span>
+                  ${a.status === 'active' ? `<button class="btn btn-sm btn-danger" data-end-agreement="${a.id}">Close</button>` : ''}
+                </div>
+              </div>`;
+            }).join('')}
+          </div>
+        </section>
+      `;
+    }
+
+    container.innerHTML = `
+      <div class="pill-tabs">
+        ${tabs.map((t) => `<button class="pill-tab ${activeSubTab === t.id ? 'active' : ''}" data-tenant-subtab="${t.id}">${t.label}</button>`).join('')}
+      </div>
+      ${bodyHtml}
     `;
-  } else {
-    bodyHtml = `
+  } catch (err) {
+    container.innerHTML = `
       <section class="card">
-        <h2>Create Rental Agreement</h2>
-        ${tenants.length === 0 || vacantShops.length === 0
-          ? '<p class="muted">You need at least one Tenant and one Vacant Shop to create an agreement.</p>'
-          : `
-        <form class="form-stack" data-tform="agreement">
-          <label class="field">Tenant *
-            <select name="tenant_id" required>
-              ${tenants.map((t) => `<option value="${t.id}">${escapeHtml(t.name)}${t.business_name ? ' — ' + escapeHtml(t.business_name) : ''}</option>`).join('')}
-            </select>
-          </label>
-          <label class="field">Vacant Shop *
-            <select name="shop_id" required>
-              ${vacantShops.map((s) => `<option value="${s.id}">${escapeHtml(s.display_code)} (${escapeHtml(bldMap[s.building_id]?.name || 'Building')})</option>`).join('')}
-            </select>
-          </label>
-          <label class="field">Monthly Rent (NPR) *
-            <input name="monthly_rent_npr" type="number" step="0.01" placeholder="25000" required />
-          </label>
-          <label class="field">Security Deposit (NPR)
-            <input name="deposit_npr" type="number" step="0.01" value="0" />
-          </label>
-          <label class="field">Rental Cycle
-            <select name="cycle_type">
-              <option value="BS">Nepali Month (Bikram Sambat)</option>
-              <option value="AD">Gregorian Month (AD)</option>
-              <option value="CUSTOM">Custom Monthly Cycle</option>
-            </select>
-          </label>
-          <label class="field">Due Day of Month
-            <input name="due_day" type="number" min="1" max="32" value="1" required />
-          </label>
-          <label class="field">Grace Period (Days)
-            <input name="grace_days" type="number" min="0" max="60" value="0" />
-          </label>
-          <label class="field">Start Date (AD) *
-            <input name="start_date_ad" type="date" value="${new Date().toISOString().slice(0, 10)}" required />
-          </label>
-          <label class="field">Start Date (BS label, e.g., 2083-09-05)
-            <input name="start_date_bs" placeholder="YYYY-MM-DD (BS)" />
-          </label>
-          <label class="field">End Date (AD, optional)
-            <input name="end_date_ad" type="date" />
-          </label>
-          <label class="field">Opening Rent Balance (NPR, if migrating old dues)
-            <input name="opening_balance_npr" type="number" step="0.01" value="0" />
-          </label>
-          <label class="field">Historical Record Reliability
-            <select name="reliability">
-              <option value="verified">Verified</option>
-              <option value="reconstructed">Reconstructed</option>
-              <option value="estimated">Estimated</option>
-              <option value="unknown">Unknown</option>
-            </select>
-          </label>
-          <label class="field">Notes / Special Terms
-            <input name="notes" placeholder="Escalation, utilities, etc." />
-          </label>
-          <button type="submit" class="btn btn-primary">Activate Agreement</button>
-        </form>`}
-      </section>
-      <section class="card">
-        <h2>Agreements (${agreements.length})</h2>
-        <div class="list">
-          ${agreements.length === 0 ? '<p class="muted">No agreements created yet.</p>' : agreements.map((a) => {
-            const t = tenantMap[a.tenant_id];
-            const s = shopMap[a.shop_id];
-            return `
-            <div class="list-item">
-              <div>
-                <div class="list-item-title">${escapeHtml(s?.display_code || 'Shop')} · ${escapeHtml(t?.name || 'Tenant')}</div>
-                <div class="list-item-sub">${formatNPR(a.monthly_rent_paisa)}/mo · Deposit: ${formatNPR(a.security_deposit_paisa)} · ${escapeHtml(a.cycle_type)} day ${a.due_day}</div>
-              </div>
-              <div class="row">
-                <span class="badge ${a.status === 'active' ? 'badge-ok' : 'badge-vacant'}">${escapeHtml(a.status)}</span>
-                ${a.status === 'active' ? `<button class="btn btn-sm btn-danger" data-end-agreement="${a.id}">Close</button>` : ''}
-              </div>
-            </div>`;
-          }).join('')}
-        </div>
+        <h2>Tenants Load Error</h2>
+        <p class="muted">${escapeHtml(err.message)}</p>
       </section>
     `;
   }
-
-  container.innerHTML = `
-    <div class="pill-tabs">
-      ${tabs.map((t) => `<button class="pill-tab ${activeSubTab === t.id ? 'active' : ''}" data-tenant-subtab="${t.id}">${t.label}</button>`).join('')}
-    </div>
-    ${bodyHtml}
-  `;
 }
