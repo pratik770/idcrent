@@ -1,6 +1,7 @@
 import { db, initializeDatabase, checkStorageStatus } from './db.js';
 import { initPropertiesModule, renderProperties } from './properties.js';
 import { initTenantsModule, renderTenants } from './tenants.js';
+import { initCollectModule, renderCollect } from './collect.js';
 import { exportEncryptedBackup, restoreEncryptedBackup } from './backup.js';
 
 const themeBtn = document.getElementById('theme-toggle');
@@ -16,6 +17,7 @@ const statUsers = document.getElementById('stat-users');
 
 const propertiesView = document.getElementById('view-properties');
 const tenantsView = document.getElementById('view-tenants');
+const collectView = document.getElementById('view-collect');
 
 // Backup & Restore UI
 const exportBtn = document.getElementById('export-backup-btn');
@@ -48,6 +50,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
     document.getElementById(`view-${target}`).classList.add('active');
     if (target === 'properties') await renderProperties(propertiesView);
     if (target === 'tenants') await renderTenants(tenantsView);
+    if (target === 'collect') await renderCollect(collectView);
     if (target === 'dashboard') await refreshDashboard();
   });
 });
@@ -86,6 +89,7 @@ if (restoreBtn) {
       await refreshDashboard();
       await renderProperties(propertiesView);
       await renderTenants(tenantsView);
+      await renderCollect(collectView);
     } catch (err) {
       restoreFeedback.textContent = `Error: ${err.message}`;
     }
@@ -146,6 +150,7 @@ async function boot() {
     await refreshDashboard();
     await initPropertiesModule(propertiesView, refreshDashboard);
     await initTenantsModule(tenantsView, refreshDashboard);
+    await initCollectModule(collectView, refreshDashboard);
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch((err) => {
