@@ -59,6 +59,37 @@
     <!-- System View -->
     <div id="view-system" class="view">
       <section class="card">
+        <h2>Encrypted Backup</h2>
+        <p class="muted" style="margin-bottom:8px;">
+          Save an AES-GCM encrypted snapshot of all local records to your iPhone Files app. Keep a copy off this device.
+        </p>
+        <div class="form-stack">
+          <label class="field">Backup Passphrase (remember this!)
+            <input id="backup-passphrase" type="password" placeholder="Enter passphrase (min 4 chars)" />
+          </label>
+          <button id="export-backup-btn" class="btn btn-primary">Export Encrypted Backup</button>
+          <p id="backup-feedback" class="muted"></p>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Restore from Backup</h2>
+        <p class="muted" style="margin-bottom:8px;">
+          Restoring replaces current local data with the contents of the backup file.
+        </p>
+        <div class="form-stack">
+          <label class="field">Select Backup File (.json)
+            <input id="restore-file" type="file" accept=".json,application/json" />
+          </label>
+          <label class="field">Backup Passphrase
+            <input id="restore-passphrase" type="password" placeholder="Passphrase used when exporting" />
+          </label>
+          <button id="restore-backup-btn" class="btn">Restore Backup</button>
+          <p id="restore-feedback" class="muted"></p>
+        </div>
+      </section>
+
+      <section class="card">
         <h2>Device Storage & Offline Status</h2>
         <p id="storage-info" class="muted" style="margin-bottom:12px;">Checking browser storage...</p>
         <button id="check-update-btn" class="btn btn-primary">Check for App Update</button>
