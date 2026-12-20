@@ -1,25 +1,29 @@
 // js/db.js — Local IndexedDB schema (Dexie.js)
 export const db = new Dexie('IDCRentDB');
 
+// v1 — Phase 1 tables (kept intact for safe upgrades)
 db.version(1).stores({
-  // Organization & Ownership
   organizations: 'id, name, created_at',
   owners: 'id, organization_id, name, phone, is_active',
   ownership_shares: 'id, building_id, owner_id',
-
-  // Property Hierarchy
   locations: 'id, organization_id, name, city, district',
   buildings: 'id, organization_id, location_id, code, name, is_active',
   floors: 'id, building_id, floor_number, name',
   shops: 'id, organization_id, building_id, floor_id, display_code, status',
-
-  // Users & System
   users: 'id, username, role, phone, email, is_active',
   app_settings: 'key',
   audit_logs: 'id, timestamp, entity_type, entity_id, action, actor_id',
   backup_history: 'id, timestamp, backup_type, status',
   sync_queue: 'id, status, created_at, entity_type, entity_id',
   media_blobs: 'id, entity_type, entity_id, created_at'
+});
+
+// v2 — Phase 2: Tenants, Agreements, Rent Periods & Immutable Transactions
+db.version(2).stores({
+  tenants: 'id, organization_id, name, business_name, phone, tenant_type, is_active',
+  agreements: 'id, organization_id, tenant_id, shop_id, status, start_date_ad, end_date_ad',
+  rent_periods: 'id, agreement_id, shop_id, tenant_id, period_label, due_date_ad, status',
+  transactions: 'id, agreement_id, shop_id, tenant_id, tx_type, tx_date_ad, status, reversal_of_id'
 });
 
 // Helper: Generate permanent UUIDv4
@@ -34,7 +38,23 @@ export function generateId() {
   });
 }
 
-// Helper: Request persistent storage on supported browsers
+// Money Helpers: Store as integer paisa (1 NPR = 100 paisa)
+export function nprToPaisa(nprInput) {
+  const cleaned = String(nprInput ?? '0').replace(/,/g, '').trim();
+  const num = Number(cleaned);
+  if (Number.isNaN(num)) return 0;
+  return Math.round(num * 100);
+}
+
+export function formatNPR(paisa) {
+  const npr = (Number(paisa || 0) / 100);
+  const formatted = npr.toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  return `NPR ${formatted}`;
+}
+
 export async function checkStorageStatus() {
   const result = {
     persisted: false,
@@ -58,7 +78,6 @@ export async function checkStorageStatus() {
   return result;
 }
 
-// Ensure default settings exist on first launch
 export async function initializeDatabase() {
   const orgNameSetting = await db.app_settings.get('app_name');
   if (!orgNameSetting) {
