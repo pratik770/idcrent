@@ -1,4 +1,4 @@
-const CACHE_NAME = 'idcrent-shell-v9';
+const CACHE_NAME = 'idcrent-shell-v10';
 const ASSETS = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const ASSETS = [
   './js/collect.js',
   './js/utilities.js',
   './js/finance.js',
+  './js/reports.js',
   './js/backup.js',
   './js/app.js',
   'https://cdn.jsdelivr.net/npm/dexie@4.0.8/dist/dexie.min.js'
