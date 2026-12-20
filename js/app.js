@@ -1,8 +1,9 @@
-import { db, initializeDatabase, checkStorageStatus } from './db.js';
+import { db, initializeDatabase, checkStorageStatus, formatNPR } from './db.js';
 import { initPropertiesModule, renderProperties } from './properties.js';
 import { initTenantsModule, renderTenants } from './tenants.js';
 import { initCollectModule, renderCollect } from './collect.js';
 import { initUtilitiesModule, renderUtilities } from './utilities.js';
+import { initFinanceModule, renderFinance } from './finance.js';
 import { exportEncryptedBackup, restoreEncryptedBackup } from './backup.js';
 
 const themeBtn = document.getElementById('theme-toggle');
@@ -10,16 +11,18 @@ const dbStatusBadge = document.getElementById('db-status');
 const storageInfo = document.getElementById('storage-info');
 const backupStatus = document.getElementById('backup-status');
 const updateBtn = document.getElementById('check-update-btn');
+const openOpsBtn = document.getElementById('open-ops-btn');
 
 const statBuildings = document.getElementById('stat-buildings');
 const statShops = document.getElementById('stat-shops');
-const statOwners = document.getElementById('stat-owners');
-const statUsers = document.getElementById('stat-users');
+const statCollected = document.getElementById('stat-collected');
+const statExpenses = document.getElementById('stat-expenses');
 
 const propertiesView = document.getElementById('view-properties');
 const tenantsView = document.getElementById('view-tenants');
 const collectView = document.getElementById('view-collect');
 const utilitiesView = document.getElementById('view-utilities');
+const financeView = document.getElementById('view-finance');
 
 // Backup & Restore UI
 const exportBtn = document.getElementById('export-backup-btn');
@@ -42,23 +45,28 @@ themeBtn.addEventListener('click', async () => {
   await db.app_settings.put({ key: 'theme', value: next });
 });
 
-// Bottom Navigation Switching
-document.querySelectorAll('.nav-btn').forEach((btn) => {
-  btn.addEventListener('click', async () => {
-    const target = btn.dataset.view;
-    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
-    document.getElementById(`view-${target}`).classList.add('active');
-    if (target === 'properties') await renderProperties(propertiesView);
-    if (target === 'tenants') await renderTenants(tenantsView);
-    if (target === 'collect') await renderCollect(collectView);
-    if (target === 'utilities') await renderUtilities(utilitiesView);
-    if (target === 'dashboard') await refreshDashboard();
+async function switchView(target) {
+  document.querySelectorAll('.nav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.view === target);
   });
+  document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+  document.getElementById(`view-${target}`).classList.add('active');
+  if (target === 'properties') await renderProperties(propertiesView);
+  if (target === 'tenants') await renderTenants(tenantsView);
+  if (target === 'collect') await renderCollect(collectView);
+  if (target === 'utilities') await renderUtilities(utilitiesView);
+  if (target === 'finance') await renderFinance(financeView);
+  if (target === 'dashboard') await refreshDashboard();
+}
+
+document.querySelectorAll('.nav-btn').forEach((btn) => {
+  btn.addEventListener('click', () => switchView(btn.dataset.view));
 });
 
-// Export Encrypted Backup
+if (openOpsBtn) {
+  openOpsBtn.addEventListener('click', () => switchView('finance'));
+}
+
 if (exportBtn) {
   exportBtn.addEventListener('click', async () => {
     backupFeedback.textContent = 'Encrypting backup...';
@@ -73,7 +81,6 @@ if (exportBtn) {
   });
 }
 
-// Restore Encrypted Backup
 if (restoreBtn) {
   restoreBtn.addEventListener('click', async () => {
     const file = restoreFile.files && restoreFile.files[0];
@@ -94,13 +101,13 @@ if (restoreBtn) {
       await renderTenants(tenantsView);
       await renderCollect(collectView);
       await renderUtilities(utilitiesView);
+      await renderFinance(financeView);
     } catch (err) {
       restoreFeedback.textContent = `Error: ${err.message}`;
     }
   });
 }
 
-// Manual Service Worker Update Check
 if (updateBtn) {
   updateBtn.addEventListener('click', async () => {
     if (!('serviceWorker' in navigator)) return;
@@ -114,17 +121,30 @@ if (updateBtn) {
 }
 
 async function refreshDashboard() {
-  const [buildings, shops, owners, users] = await Promise.all([
+  const [buildings, shops, allTx, expenses] = await Promise.all([
     db.buildings.where('is_active').equals(1).count(),
     db.shops.count(),
-    db.owners.where('is_active').equals(1).count(),
-    db.users.count()
+    db.transactions.toArray(),
+    db.expenses.toArray()
   ]);
+
+  let rentCollectedPaisa = 0;
+  for (const tx of allTx) {
+    if (tx.status === 'reversed') continue;
+    if (tx.tx_type === 'rent_payment' || tx.tx_type === 'reversal') {
+      rentCollectedPaisa += Number(tx.amount_paisa || 0);
+    }
+  }
+
+  let paidExpensesPaisa = 0;
+  for (const ex of expenses) {
+    if (ex.status === 'paid') paidExpensesPaisa += Number(ex.amount_paisa || 0);
+  }
 
   statBuildings.textContent = buildings;
   statShops.textContent = shops;
-  statOwners.textContent = owners;
-  statUsers.textContent = users;
+  statCollected.textContent = formatNPR(rentCollectedPaisa);
+  statExpenses.textContent = formatNPR(paidExpensesPaisa);
 
   const storage = await checkStorageStatus();
   storageInfo.textContent =
@@ -156,6 +176,7 @@ async function boot() {
     await initTenantsModule(tenantsView, refreshDashboard);
     await initCollectModule(collectView, refreshDashboard);
     await initUtilitiesModule(utilitiesView, refreshDashboard);
+    await initFinanceModule(financeView, refreshDashboard);
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch((err) => {
