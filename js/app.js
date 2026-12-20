@@ -1,14 +1,18 @@
 import { db, initializeDatabase, checkStorageStatus } from './db.js';
+import { initPropertiesModule, renderProperties } from './properties.js';
 
 const themeBtn = document.getElementById('theme-toggle');
 const dbStatusBadge = document.getElementById('db-status');
 const storageInfo = document.getElementById('storage-info');
 const backupStatus = document.getElementById('backup-status');
+const updateBtn = document.getElementById('check-update-btn');
 
 const statBuildings = document.getElementById('stat-buildings');
 const statShops = document.getElementById('stat-shops');
 const statOwners = document.getElementById('stat-owners');
 const statUsers = document.getElementById('stat-users');
+
+const propertiesView = document.getElementById('view-properties');
 
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
@@ -22,11 +26,37 @@ themeBtn.addEventListener('click', async () => {
   await db.app_settings.put({ key: 'theme', value: next });
 });
 
+// Bottom Navigation Switching
+document.querySelectorAll('.nav-btn').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const target = btn.dataset.view;
+    document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+    document.getElementById(`view-${target}`).classList.add('active');
+    if (target === 'properties') await renderProperties(propertiesView);
+    if (target === 'dashboard') await refreshDashboard();
+  });
+});
+
+// Manual Service Worker Update Check
+if (updateBtn) {
+  updateBtn.addEventListener('click', async () => {
+    if (!('serviceWorker' in navigator)) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (reg) {
+      await reg.update();
+      updateBtn.textContent = 'Update checked — reload if prompted';
+      setTimeout(() => location.reload(), 600);
+    }
+  });
+}
+
 async function refreshDashboard() {
   const [buildings, shops, owners, users] = await Promise.all([
-    db.buildings.count(),
+    db.buildings.where('is_active').equals(1).count(),
     db.shops.count(),
-    db.owners.count(),
+    db.owners.where('is_active').equals(1).count(),
     db.users.count()
   ]);
 
@@ -61,6 +91,7 @@ async function boot() {
     dbStatusBadge.className = 'badge badge-ok';
 
     await refreshDashboard();
+    await initPropertiesModule(propertiesView, refreshDashboard);
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch((err) => {
