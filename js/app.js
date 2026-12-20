@@ -4,6 +4,7 @@ import { initTenantsModule, renderTenants } from './tenants.js';
 import { initCollectModule, renderCollect } from './collect.js';
 import { initUtilitiesModule, renderUtilities } from './utilities.js';
 import { initFinanceModule, renderFinance } from './finance.js';
+import { initReportsModule, renderReports } from './reports.js';
 import { exportEncryptedBackup, restoreEncryptedBackup } from './backup.js';
 
 const themeBtn = document.getElementById('theme-toggle');
@@ -12,6 +13,7 @@ const storageInfo = document.getElementById('storage-info');
 const backupStatus = document.getElementById('backup-status');
 const updateBtn = document.getElementById('check-update-btn');
 const openOpsBtn = document.getElementById('open-ops-btn');
+const openReportsBtn = document.getElementById('open-reports-btn');
 
 const statBuildings = document.getElementById('stat-buildings');
 const statShops = document.getElementById('stat-shops');
@@ -23,6 +25,7 @@ const tenantsView = document.getElementById('view-tenants');
 const collectView = document.getElementById('view-collect');
 const utilitiesView = document.getElementById('view-utilities');
 const financeView = document.getElementById('view-finance');
+const reportsView = document.getElementById('view-reports');
 
 // Backup & Restore UI
 const exportBtn = document.getElementById('export-backup-btn');
@@ -56,6 +59,7 @@ async function switchView(target) {
   if (target === 'collect') await renderCollect(collectView);
   if (target === 'utilities') await renderUtilities(utilitiesView);
   if (target === 'finance') await renderFinance(financeView);
+  if (target === 'reports') await renderReports(reportsView);
   if (target === 'dashboard') await refreshDashboard();
 }
 
@@ -65,6 +69,9 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
 
 if (openOpsBtn) {
   openOpsBtn.addEventListener('click', () => switchView('finance'));
+}
+if (openReportsBtn) {
+  openReportsBtn.addEventListener('click', () => switchView('reports'));
 }
 
 if (exportBtn) {
@@ -102,6 +109,7 @@ if (restoreBtn) {
       await renderCollect(collectView);
       await renderUtilities(utilitiesView);
       await renderFinance(financeView);
+      await renderReports(reportsView);
     } catch (err) {
       restoreFeedback.textContent = `Error: ${err.message}`;
     }
@@ -177,6 +185,7 @@ async function boot() {
     await initCollectModule(collectView, refreshDashboard);
     await initUtilitiesModule(utilitiesView, refreshDashboard);
     await initFinanceModule(financeView, refreshDashboard);
+    await initReportsModule(reportsView);
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch((err) => {
