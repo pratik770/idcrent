@@ -26,14 +26,20 @@ db.version(2).stores({
   transactions: 'id, agreement_id, shop_id, tenant_id, tx_type, tx_date_ad, status, reversal_of_id'
 });
 
-// v3 — Phase 4: Utilities (Meters, Effective-Dated Tariffs & Readings)
+// v3 — Phase 4: Utilities
 db.version(3).stores({
   meters: 'id, shop_id, utility_type, meter_no, is_active',
   utility_tariffs: 'id, utility_type, effective_from_ad, is_active',
   meter_readings: 'id, meter_id, shop_id, utility_type, reading_date_ad, status'
 });
 
-// Helper: Generate permanent UUIDv4
+// v4 — Phase 5: Expenses, Contractors & Owner Distributions
+db.version(4).stores({
+  expenses: 'id, building_id, category, expense_date_ad, status, contractor_id',
+  contractors: 'id, name, specialty, phone, is_active',
+  owner_distributions: 'id, owner_id, building_id, dist_date_ad, dist_type'
+});
+
 export function generateId() {
   if (crypto && crypto.randomUUID) {
     return crypto.randomUUID();
@@ -45,7 +51,6 @@ export function generateId() {
   });
 }
 
-// Money Helpers: Store as integer paisa (1 NPR = 100 paisa)
 export function nprToPaisa(nprInput) {
   const cleaned = String(nprInput ?? '0').replace(/,/g, '').trim();
   const num = Number(cleaned);
