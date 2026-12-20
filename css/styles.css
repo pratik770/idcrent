@@ -43,7 +43,10 @@ header {
   z-index: 10;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  padding: 14px 16px;
+  padding-top: calc(14px + env(safe-area-inset-top));
+  padding-right: calc(16px + env(safe-area-inset-right));
+  padding-bottom: 14px;
+  padding-left: calc(16px + env(safe-area-inset-left));
   display: flex;
   justify-content: space-between;
   align-items: center;
