@@ -1,5 +1,6 @@
 import { db, initializeDatabase, checkStorageStatus } from './db.js';
 import { initPropertiesModule, renderProperties } from './properties.js';
+import { exportEncryptedBackup, restoreEncryptedBackup } from './backup.js';
 
 const themeBtn = document.getElementById('theme-toggle');
 const dbStatusBadge = document.getElementById('db-status');
@@ -13,6 +14,15 @@ const statOwners = document.getElementById('stat-owners');
 const statUsers = document.getElementById('stat-users');
 
 const propertiesView = document.getElementById('view-properties');
+
+// Backup & Restore UI
+const exportBtn = document.getElementById('export-backup-btn');
+const backupPass = document.getElementById('backup-passphrase');
+const backupFeedback = document.getElementById('backup-feedback');
+const restoreBtn = document.getElementById('restore-backup-btn');
+const restoreFile = document.getElementById('restore-file');
+const restorePass = document.getElementById('restore-passphrase');
+const restoreFeedback = document.getElementById('restore-feedback');
 
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
@@ -39,6 +49,45 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
   });
 });
 
+// Export Encrypted Backup
+if (exportBtn) {
+  exportBtn.addEventListener('click', async () => {
+    backupFeedback.textContent = 'Encrypting backup...';
+    try {
+      const res = await exportEncryptedBackup(backupPass.value);
+      backupPass.value = '';
+      backupFeedback.textContent = `Saved ${res.filename} (${res.tableCount} tables).`;
+      await refreshDashboard();
+    } catch (err) {
+      backupFeedback.textContent = `Error: ${err.message}`;
+    }
+  });
+}
+
+// Restore Encrypted Backup
+if (restoreBtn) {
+  restoreBtn.addEventListener('click', async () => {
+    const file = restoreFile.files && restoreFile.files[0];
+    if (!file) {
+      restoreFeedback.textContent = 'Please select a backup .json file first.';
+      return;
+    }
+    if (!confirm('This will overwrite current local data with the backup. Continue?')) return;
+
+    restoreFeedback.textContent = 'Decrypting and restoring...';
+    try {
+      const res = await restoreEncryptedBackup(file, restorePass.value);
+      restorePass.value = '';
+      restoreFile.value = '';
+      restoreFeedback.textContent = `Restored ${res.restoredTables} tables from ${new Date(res.exported_at).toLocaleString()}.`;
+      await refreshDashboard();
+      await renderProperties(propertiesView);
+    } catch (err) {
+      restoreFeedback.textContent = `Error: ${err.message}`;
+    }
+  });
+}
+
 // Manual Service Worker Update Check
 if (updateBtn) {
   updateBtn.addEventListener('click', async () => {
@@ -46,7 +95,7 @@ if (updateBtn) {
     const reg = await navigator.serviceWorker.getRegistration();
     if (reg) {
       await reg.update();
-      updateBtn.textContent = 'Update checked — reload if prompted';
+      updateBtn.textContent = 'Update checked — reloading...';
       setTimeout(() => location.reload(), 600);
     }
   });
