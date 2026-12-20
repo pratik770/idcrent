@@ -36,6 +36,18 @@ const restoreFile = document.getElementById('restore-file');
 const restorePass = document.getElementById('restore-passphrase');
 const restoreFeedback = document.getElementById('restore-feedback');
 
+// Audit Log UI
+const auditLogList = document.getElementById('audit-log-list');
+const refreshAuditBtn = document.getElementById('refresh-audit-btn');
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   themeBtn.textContent = theme === 'dark' ? '☀️ Light' : '🌙 Dark';
@@ -47,6 +59,36 @@ themeBtn.addEventListener('click', async () => {
   applyTheme(next);
   await db.app_settings.put({ key: 'theme', value: next });
 });
+
+async function renderAuditLogs() {
+  if (!auditLogList) return;
+  try {
+    const logs = await db.audit_logs.toArray();
+    logs.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+    const recent = logs.slice(0, 50);
+
+    if (recent.length === 0) {
+      auditLogList.innerHTML = '<p class="muted">No audit entries yet.</p>';
+      return;
+    }
+
+    auditLogList.innerHTML = recent.map((l) => `
+      <div class="list-item">
+        <div>
+          <div class="list-item-title">${escapeHtml(String(l.entity_type || '').toUpperCase())} · ${escapeHtml(l.action || '')}</div>
+          <div class="list-item-sub">${escapeHtml(l.summary || '')}</div>
+          <div class="list-item-sub">${l.timestamp ? new Date(l.timestamp).toLocaleString() : ''}</div>
+        </div>
+      </div>
+    `).join('');
+  } catch (err) {
+    auditLogList.innerHTML = `<p class="muted">Error loading logs: ${escapeHtml(err.message)}</p>`;
+  }
+}
+
+if (refreshAuditBtn) {
+  refreshAuditBtn.addEventListener('click', renderAuditLogs);
+}
 
 async function switchView(target) {
   document.querySelectorAll('.nav-btn').forEach((b) => {
@@ -60,6 +102,7 @@ async function switchView(target) {
   if (target === 'utilities') await renderUtilities(utilitiesView);
   if (target === 'finance') await renderFinance(financeView);
   if (target === 'reports') await renderReports(reportsView);
+  if (target === 'system') await renderAuditLogs();
   if (target === 'dashboard') await refreshDashboard();
 }
 
@@ -110,6 +153,7 @@ if (restoreBtn) {
       await renderUtilities(utilitiesView);
       await renderFinance(financeView);
       await renderReports(reportsView);
+      await renderAuditLogs();
     } catch (err) {
       restoreFeedback.textContent = `Error: ${err.message}`;
     }
