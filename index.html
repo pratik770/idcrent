@@ -42,14 +42,24 @@
             <div id="stat-shops" class="stat-value">0</div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">Owners</div>
-            <div id="stat-owners" class="stat-value">0</div>
+            <div class="stat-label">Rent Collected</div>
+            <div id="stat-collected" class="stat-value" style="font-size:1rem;">NPR 0.00</div>
           </div>
           <div class="stat-box">
-            <div class="stat-label">Users</div>
-            <div id="stat-users" class="stat-value">0</div>
+            <div class="stat-label">Expenses (Paid)</div>
+            <div id="stat-expenses" class="stat-value" style="font-size:1rem;">NPR 0.00</div>
           </div>
         </div>
+      </section>
+
+      <section class="card">
+        <div class="row">
+          <h2>Expenses, Contractors & Payouts</h2>
+          <button id="open-ops-btn" class="btn btn-primary btn-sm">Open Ops</button>
+        </div>
+        <p class="muted" style="margin-top:6px;">
+          Log repairs, salaries, contractor contacts, and family owner payouts.
+        </p>
       </section>
     </div>
 
@@ -64,6 +74,9 @@
 
     <!-- Utilities View -->
     <div id="view-utilities" class="view"></div>
+
+    <!-- Finance / Ops View -->
+    <div id="view-finance" class="view"></div>
 
     <!-- System View -->
     <div id="view-system" class="view">
