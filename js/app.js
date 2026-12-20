@@ -1,5 +1,6 @@
 import { db, initializeDatabase, checkStorageStatus } from './db.js';
 import { initPropertiesModule, renderProperties } from './properties.js';
+import { initTenantsModule, renderTenants } from './tenants.js';
 import { exportEncryptedBackup, restoreEncryptedBackup } from './backup.js';
 
 const themeBtn = document.getElementById('theme-toggle');
@@ -14,6 +15,7 @@ const statOwners = document.getElementById('stat-owners');
 const statUsers = document.getElementById('stat-users');
 
 const propertiesView = document.getElementById('view-properties');
+const tenantsView = document.getElementById('view-tenants');
 
 // Backup & Restore UI
 const exportBtn = document.getElementById('export-backup-btn');
@@ -45,6 +47,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
     document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
     document.getElementById(`view-${target}`).classList.add('active');
     if (target === 'properties') await renderProperties(propertiesView);
+    if (target === 'tenants') await renderTenants(tenantsView);
     if (target === 'dashboard') await refreshDashboard();
   });
 });
@@ -82,6 +85,7 @@ if (restoreBtn) {
       restoreFeedback.textContent = `Restored ${res.restoredTables} tables from ${new Date(res.exported_at).toLocaleString()}.`;
       await refreshDashboard();
       await renderProperties(propertiesView);
+      await renderTenants(tenantsView);
     } catch (err) {
       restoreFeedback.textContent = `Error: ${err.message}`;
     }
@@ -141,6 +145,7 @@ async function boot() {
 
     await refreshDashboard();
     await initPropertiesModule(propertiesView, refreshDashboard);
+    await initTenantsModule(tenantsView, refreshDashboard);
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch((err) => {
