@@ -2,6 +2,7 @@ import { db, initializeDatabase, checkStorageStatus } from './db.js';
 import { initPropertiesModule, renderProperties } from './properties.js';
 import { initTenantsModule, renderTenants } from './tenants.js';
 import { initCollectModule, renderCollect } from './collect.js';
+import { initUtilitiesModule, renderUtilities } from './utilities.js';
 import { exportEncryptedBackup, restoreEncryptedBackup } from './backup.js';
 
 const themeBtn = document.getElementById('theme-toggle');
@@ -18,6 +19,7 @@ const statUsers = document.getElementById('stat-users');
 const propertiesView = document.getElementById('view-properties');
 const tenantsView = document.getElementById('view-tenants');
 const collectView = document.getElementById('view-collect');
+const utilitiesView = document.getElementById('view-utilities');
 
 // Backup & Restore UI
 const exportBtn = document.getElementById('export-backup-btn');
@@ -51,6 +53,7 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
     if (target === 'properties') await renderProperties(propertiesView);
     if (target === 'tenants') await renderTenants(tenantsView);
     if (target === 'collect') await renderCollect(collectView);
+    if (target === 'utilities') await renderUtilities(utilitiesView);
     if (target === 'dashboard') await refreshDashboard();
   });
 });
@@ -90,6 +93,7 @@ if (restoreBtn) {
       await renderProperties(propertiesView);
       await renderTenants(tenantsView);
       await renderCollect(collectView);
+      await renderUtilities(utilitiesView);
     } catch (err) {
       restoreFeedback.textContent = `Error: ${err.message}`;
     }
@@ -151,6 +155,7 @@ async function boot() {
     await initPropertiesModule(propertiesView, refreshDashboard);
     await initTenantsModule(tenantsView, refreshDashboard);
     await initCollectModule(collectView, refreshDashboard);
+    await initUtilitiesModule(utilitiesView, refreshDashboard);
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch((err) => {
