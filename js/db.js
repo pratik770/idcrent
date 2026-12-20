@@ -1,7 +1,7 @@
 // js/db.js — Local IndexedDB schema (Dexie.js)
 export const db = new Dexie('IDCRentDB');
 
-// v1 — Phase 1 tables (kept intact for safe upgrades)
+// v1 — Phase 1 tables
 db.version(1).stores({
   organizations: 'id, name, created_at',
   owners: 'id, organization_id, name, phone, is_active',
@@ -24,6 +24,13 @@ db.version(2).stores({
   agreements: 'id, organization_id, tenant_id, shop_id, status, start_date_ad, end_date_ad',
   rent_periods: 'id, agreement_id, shop_id, tenant_id, period_label, due_date_ad, status',
   transactions: 'id, agreement_id, shop_id, tenant_id, tx_type, tx_date_ad, status, reversal_of_id'
+});
+
+// v3 — Phase 4: Utilities (Meters, Effective-Dated Tariffs & Readings)
+db.version(3).stores({
+  meters: 'id, shop_id, utility_type, meter_no, is_active',
+  utility_tariffs: 'id, utility_type, effective_from_ad, is_active',
+  meter_readings: 'id, meter_id, shop_id, utility_type, reading_date_ad, status'
 });
 
 // Helper: Generate permanent UUIDv4
