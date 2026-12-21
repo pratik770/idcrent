@@ -1,9 +1,9 @@
-const CACHE_NAME = 'idcrent-shell-v29';
+const CACHE_NAME = 'idcrent-shell-v30';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/styles.css?v=29',
+  './css/styles.css?v=30',
   './js/db.js',
   './js/bsdate.js',
   './js/properties.js',
@@ -38,8 +38,6 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Network-first for app files so updates appear immediately when online;
-  // falls back to cache seamlessly when offline.
   if (event.request.url.startsWith(self.location.origin)) {
     event.respondWith(
       fetch(event.request)
@@ -55,7 +53,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for external CDN libraries (Dexie, QRCode, BS Date Converter)
   event.respondWith(
     caches.match(event.request).then((cached) => cached || fetch(event.request))
   );
