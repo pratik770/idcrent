@@ -10,6 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="stylesheet" href="./css/styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/dexie@4.0.8/dist/dexie.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 </head>
 <body>
   <header>
@@ -172,6 +173,19 @@
     </button>
   </nav>
 
+  <!-- Shop QR Modal -->
+  <div id="qr-modal" style="display:none; position:fixed; inset:0; z-index:100; background:rgba(0,0,0,0.65); align-items:center; justify-content:center; padding:16px;">
+    <div class="card" style="width:100%; max-width:340px; text-align:center;">
+      <h2 id="qr-title">Shop QR</h2>
+      <p id="qr-sub" class="muted" style="margin:6px 0 14px;"></p>
+      <div id="qr-canvas" style="display:flex; justify-content:center; background:#fff; padding:16px; border-radius:10px; margin-bottom:14px;"></div>
+      <div class="row" style="justify-content:center;">
+        <button class="btn btn-primary" onclick="window.print()">Print / PDF</button>
+        <button class="btn" onclick="document.getElementById('qr-modal').style.display='none'">Close</button>
+      </div>
+    </div>
+  </div>
+  
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>
