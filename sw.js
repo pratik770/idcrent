@@ -5,6 +5,7 @@ const ASSETS = [
   './manifest.json',
   './css/styles.css?v=__VERSION__',
   './js/db.js',
+  './js/sync.js',
   './js/bsdate.js',
   './js/properties.js',
   './js/tenants.js',
@@ -38,7 +39,6 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Network-first with HTTP cache revalidation for app files
   if (event.request.url.startsWith(self.location.origin)) {
     event.respondWith(
       fetch(event.request, { cache: 'no-cache' })
@@ -54,7 +54,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for external CDN libraries (Dexie, QRCode, BS Date Converter)
   event.respondWith(
     caches.match(event.request).then((cached) => cached || fetch(event.request))
   );
