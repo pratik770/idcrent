@@ -1,7 +1,8 @@
-// js/backup.js — Phase 1 Step 3: Encrypted Local Backup & Restore
+// js/backup.js — Encrypted Local Backup & Restore (P0 Hardened)
 import { db, generateId } from './db.js';
 
 const BACKUP_FORMAT_VERSION = 1;
+const MIN_PASSPHRASE_LENGTH = 8;
 const PBKDF2_ITERATIONS = 100000;
 
 function bufToBase64(buffer) {
@@ -47,8 +48,8 @@ async function deriveKey(passphrase, salt) {
 }
 
 export async function exportEncryptedBackup(passphrase) {
-  if (!passphrase || passphrase.length < 4) {
-    throw new Error('Please enter a backup passphrase (at least 4 characters).');
+  if (!passphrase || passphrase.length < MIN_PASSPHRASE_LENGTH) {
+    throw new Error(`Please enter a backup passphrase (at least ${MIN_PASSPHRASE_LENGTH} characters).`);
   }
 
   const tables = {};
@@ -126,6 +127,10 @@ export async function restoreEncryptedBackup(file, passphrase) {
     throw new Error('This file does not appear to be an encrypted IDCRent backup.');
   }
 
+  if (envelope.format_version !== undefined && envelope.format_version > BACKUP_FORMAT_VERSION) {
+    throw new Error(`Backup format v${envelope.format_version} is newer than this app supports (v${BACKUP_FORMAT_VERSION}).`);
+  }
+
   const salt = new Uint8Array(base64ToBuf(envelope.salt));
   const iv = new Uint8Array(base64ToBuf(envelope.iv));
   const ciphertext = base64ToBuf(envelope.data);
@@ -147,9 +152,21 @@ export async function restoreEncryptedBackup(file, passphrase) {
     throw new Error('Backup payload is missing table data.');
   }
 
+  if (payload.app && payload.app !== 'IDCRent') {
+    throw new Error('This backup does not belong to IDCRent.');
+  }
+
+  if (payload.db_version !== undefined && Number(payload.db_version) > db.verno) {
+    throw new Error(`Backup DB schema v${payload.db_version} is newer than this app (v${db.verno}). Update the app first.`);
+  }
+
   const tableNames = Object.keys(payload.tables).filter((name) =>
     db.tables.some((t) => t.name === name)
   );
+
+  if (tableNames.length === 0) {
+    throw new Error('No compatible tables found inside this backup.');
+  }
 
   await db.transaction('rw', tableNames.map((n) => db.table(n)), async () => {
     for (const name of tableNames) {
