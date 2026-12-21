@@ -24,7 +24,6 @@ function downloadCSV(filename, headers, rows) {
   for (const row of rows) {
     lines.push(row.map(csvCell).join(','));
   }
-  // UTF-8 BOM ensures Excel/Numbers opens Nepali/special characters cleanly
   const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -47,9 +46,10 @@ function computeRentBalance(txList) {
     if (tx.status === 'reversed') continue;
     if (tx.tx_type === 'opening_balance_rent' || tx.tx_type === 'rent_charge') {
       charged += Number(tx.amount_paisa || 0);
-    } else if (tx.tx_type === 'rent_payment' || tx.tx_type === 'reversal') {
+    } else if (tx.tx_type === 'rent_payment') {
       paid += Number(tx.amount_paisa || 0);
     }
+    // Skip 'reversal' entries here because the original payment is already marked 'reversed'
   }
   return { charged, paid, outstanding: charged - paid };
 }
