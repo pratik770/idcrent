@@ -1,4 +1,4 @@
-const CACHE_NAME = 'idcrent-shell-v11';
+const CACHE_NAME = 'idcrent-shell-v12';
 const ASSETS = [
   './',
   './index.html',
@@ -13,7 +13,8 @@ const ASSETS = [
   './js/reports.js',
   './js/backup.js',
   './js/app.js',
-  'https://cdn.jsdelivr.net/npm/dexie@4.0.8/dist/dexie.min.js'
+  'https://cdn.jsdelivr.net/npm/dexie@4.0.8/dist/dexie.min.js',
+  'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js'
 ];
 
 self.addEventListener('install', (event) => {
