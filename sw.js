@@ -1,9 +1,9 @@
-const CACHE_NAME = 'idcrent-shell-v25';
+const CACHE_NAME = 'idcrent-shell-v26';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/styles.css?v=25',
+  './css/styles.css?v=26',
   './js/db.js',
   './js/bsdate.js',
   './js/properties.js',
@@ -44,8 +44,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(event.request)
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
           return res;
         })
         .catch(() => caches.match(event.request))
