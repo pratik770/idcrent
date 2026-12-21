@@ -390,3 +390,14 @@ input[type="date"]::-webkit-datetime-edit-fields-wrapper {
   color: var(--primary);
   background: var(--nav-active-bg);
 }
+
+/* v29: fill the full screen in iOS home screen mode */
+@media (display-mode: standalone) {
+  html {
+    height: 100vh;
+  }
+}
+
+.bottom-nav {
+  padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+}
