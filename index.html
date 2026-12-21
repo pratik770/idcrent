@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#1e293b" />
   <title>IDCRent – Property Management</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./css/styles.css?v=29" />
+  <link rel="stylesheet" href="./css/styles.css?v=30" />
   <script src="https://cdn.jsdelivr.net/npm/dexie@4.0.8/dist/dexie.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 </head>
@@ -91,7 +91,7 @@
         </p>
         <div class="form-stack">
           <label class="field">
-            Backup Passphrase
+            Backup Passphrase (min 8 characters)
             <input id="backup-passphrase" type="password" placeholder="Enter a strong passphrase" />
           </label>
           <button id="export-backup-btn" class="btn btn-primary">Export Encrypted Backup</button>
@@ -102,7 +102,7 @@
       <section class="card">
         <h2>Restore from Backup</h2>
         <p class="muted" style="margin-top:4px;">
-          Restoring replaces current local data with the contents of the backup file.
+          Restoring replaces current local data with the contents of the backup file. Export a fresh backup first.
         </p>
         <div class="form-stack">
           <label class="field">
@@ -181,6 +181,16 @@
       <span>System</span>
     </button>
   </nav>
+
+  <!-- Shop QR Modal (used by js/properties.js) -->
+  <div id="qr-modal" class="modal-backdrop" style="display:none;" onclick="if(event.target===this)this.style.display='none'">
+    <div class="modal-card">
+      <h2 id="qr-title">Shop QR</h2>
+      <p id="qr-sub" class="muted" style="margin-bottom:12px;"></p>
+      <div id="qr-canvas" class="qr-canvas-wrap"></div>
+      <button type="button" class="btn btn-primary" style="width:100%; margin-top:14px;" onclick="document.getElementById('qr-modal').style.display='none'">Close</button>
+    </div>
+  </div>
 
   <script type="module" src="./js/app.js"></script>
 </body>
