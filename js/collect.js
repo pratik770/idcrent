@@ -1,12 +1,17 @@
-// js/collect.js — Collector Interface, Payments, Receipts & Reversals (P0 Hardened)
+// js/collect.js — Period-Based rent_periods, Duplicate Prevention & FIFO Allocation (v31)
 import { db, generateId, getNextReceiptNumber, nprToPaisa, formatNPR } from './db.js';
-import { getTodayADNepal } from './bsdate.js';
+import { getTodayADNepal, adToBsString } from './bsdate.js';
 
 let activeSubTab = 'collect';
 let searchQuery = '';
 let selectedAgreementId = null;
 let lastReceiptTxId = null;
 let onDataChanged = () => {};
+
+const BS_MONTHS = [
+  'Baisakh', 'Jestha', 'Ashadh', 'Shrawan', 'Bhadra', 'Ashwin',
+  'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra'
+];
 
 function nowISO() {
   return new Date().toISOString();
@@ -18,6 +23,23 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function normalizeLabel(label) {
+  return String(label ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function getDefaultPeriodLabel(cycleType = 'BS', adDate = getTodayADNepal()) {
+  if (cycleType === 'BS') {
+    const bs = adToBsString(adDate);
+    if (bs) {
+      const [year, month] = bs.split('-').map(Number);
+      if (year && month >= 1 && month <= 12) {
+        return `${BS_MONTHS[month - 1]} ${year}`;
+      }
+    }
+  }
+  return adDate.slice(0, 7);
 }
 
 async function logAudit(entity_type, entity_id, action, summary) {
@@ -36,19 +58,128 @@ async function logAudit(entity_type, entity_id, action, summary) {
 function computeBalance(txList) {
   let charged = 0;
   let paid = 0;
+  let opening = 0;
   for (const tx of txList) {
     if (tx.status === 'reversed') continue;
-    if (tx.tx_type === 'opening_balance_rent' || tx.tx_type === 'rent_charge') {
+    if (tx.tx_type === 'opening_balance_rent') {
+      const amt = Number(tx.amount_paisa || 0);
+      opening += amt;
+      charged += amt;
+    } else if (tx.tx_type === 'rent_charge') {
       charged += Number(tx.amount_paisa || 0);
     } else if (tx.tx_type === 'rent_payment') {
       paid += Number(tx.amount_paisa || 0);
     }
   }
   return {
+    opening,
     charged,
     paid,
     outstanding: charged - paid
   };
+}
+
+// FIFO reconciliation: net rent payments clear opening balance first, then oldest rent_periods
+async function reconcileAgreementPeriods(agreementId) {
+  const [periods, txList] = await Promise.all([
+    db.rent_periods.where('agreement_id').equals(agreementId).toArray(),
+    db.transactions.where('agreement_id').equals(agreementId).toArray()
+  ]);
+
+  if (periods.length === 0) return;
+
+  const { opening, paid } = computeBalance(txList);
+  let remainingPayment = Math.max(0, paid - opening);
+
+  periods.sort((a, b) => {
+    const byDue = (a.due_date_ad || '').localeCompare(b.due_date_ad || '');
+    return byDue !== 0 ? byDue : (a.created_at || '').localeCompare(b.created_at || '');
+  });
+
+  const updates = [];
+  for (const p of periods) {
+    const due = Number(p.amount_due_paisa || 0);
+    const allocated = Math.min(due, remainingPayment);
+    remainingPayment -= allocated;
+
+    let status = 'unpaid';
+    if (due === 0 || allocated >= due) status = 'paid';
+    else if (allocated > 0) status = 'partial';
+
+    if (p.amount_paid_paisa !== allocated || p.status !== status) {
+      updates.push({ ...p, amount_paid_paisa: allocated, status });
+    }
+  }
+
+  if (updates.length > 0) {
+    await db.rent_periods.bulkPut(updates);
+  }
+}
+
+// Create a single rent period + linked rent_charge atomically, preventing duplicate period labels
+async function createRentPeriodCharge(agreement, rawLabel, dueDateAd) {
+  const cleanLabel = String(rawLabel ?? '').trim().replace(/\s+/g, ' ');
+  if (!cleanLabel) throw new Error('Period label is required.');
+  const targetKey = normalizeLabel(cleanLabel);
+
+  return db.transaction('rw', db.rent_periods, db.transactions, db.audit_logs, async () => {
+    const [existingPeriods, existingTx] = await Promise.all([
+      db.rent_periods.where('agreement_id').equals(agreement.id).toArray(),
+      db.transactions.where('agreement_id').equals(agreement.id).toArray()
+    ]);
+
+    const dupPeriod = existingPeriods.some((p) => normalizeLabel(p.period_label) === targetKey);
+    const dupLegacyCharge = existingTx.some(
+      (tx) =>
+        tx.status !== 'reversed' &&
+        tx.tx_type === 'rent_charge' &&
+        normalizeLabel(tx.period_label) === targetKey
+    );
+
+    if (dupPeriod || dupLegacyCharge) {
+      return { skipped: true, label: cleanLabel };
+    }
+
+    const periodId = generateId();
+    const txId = generateId();
+    const createdAt = nowISO();
+    const due = Number(agreement.monthly_rent_paisa || 0);
+
+    await db.rent_periods.add({
+      id: periodId,
+      agreement_id: agreement.id,
+      shop_id: agreement.shop_id,
+      tenant_id: agreement.tenant_id,
+      period_label: cleanLabel,
+      cycle_type: agreement.cycle_type || 'BS',
+      due_date_ad: dueDateAd,
+      amount_due_paisa: due,
+      amount_paid_paisa: 0,
+      status: due === 0 ? 'paid' : 'unpaid',
+      tx_id: txId,
+      created_at: createdAt
+    });
+
+    await db.transactions.add({
+      id: txId,
+      agreement_id: agreement.id,
+      rent_period_id: periodId,
+      shop_id: agreement.shop_id,
+      tenant_id: agreement.tenant_id,
+      tx_type: 'rent_charge',
+      amount_paisa: due,
+      tx_date_ad: dueDateAd,
+      period_label: cleanLabel,
+      payment_method: 'ledger_charge',
+      notes: `Monthly rent charge for ${cleanLabel}`,
+      status: 'completed',
+      reversal_of_id: null,
+      created_at: createdAt
+    });
+
+    await logAudit('rent_period', periodId, 'create', `Billed ${formatNPR(due)} for ${cleanLabel}`);
+    return { skipped: false, periodId, txId, label: cleanLabel };
+  });
 }
 
 export function initCollectModule(container, refreshCallback) {
@@ -87,33 +218,62 @@ export function initCollectModule(container, refreshCallback) {
       return;
     }
 
+    const bulkBtn = e.target.closest('[data-bulk-generate-periods]');
+    if (bulkBtn) {
+      const today = getTodayADNepal();
+      const suggested = getDefaultPeriodLabel('BS', today);
+      const label = prompt('Generate monthly rent period for ALL active shops.\nEnter period label (duplicates will be skipped automatically):', suggested);
+      if (!label || !label.trim()) return;
+
+      bulkBtn.disabled = true;
+      try {
+        const activeAgreements = await db.agreements.where('status').equals('active').toArray();
+        let createdCount = 0;
+        let skippedCount = 0;
+        for (const ag of activeAgreements) {
+          const res = await createRentPeriodCharge(ag, label, today);
+          if (res.skipped) skippedCount += 1;
+          else {
+            createdCount += 1;
+            await reconcileAgreementPeriods(ag.id);
+          }
+        }
+        alert(`Period "${label.trim()}": Created ${createdCount}, skipped ${skippedCount} duplicate(s).`);
+        await renderCollect(container);
+        onDataChanged();
+      } catch (err) {
+        alert('Bulk generation error: ' + err.message);
+      } finally {
+        bulkBtn.disabled = false;
+      }
+      return;
+    }
+
     const chargeBtn = e.target.closest('[data-add-monthly-charge]');
     if (chargeBtn) {
       const agId = chargeBtn.dataset.addMonthlyCharge;
       const ag = await db.agreements.get(agId);
       if (!ag) return;
       const today = getTodayADNepal();
-      const label = prompt('Enter period label (e.g., Poush 2083 or Dec 2026):', today.slice(0, 7));
-      if (!label) return;
-      const txId = generateId();
-      await db.transactions.add({
-        id: txId,
-        agreement_id: ag.id,
-        shop_id: ag.shop_id,
-        tenant_id: ag.tenant_id,
-        tx_type: 'rent_charge',
-        amount_paisa: ag.monthly_rent_paisa,
-        tx_date_ad: today,
-        period_label: label.trim(),
-        payment_method: 'ledger_charge',
-        notes: `Monthly rent charge for ${label.trim()}`,
-        status: 'completed',
-        reversal_of_id: null,
-        created_at: nowISO()
-      });
-      await logAudit('transaction', txId, 'create', `Added rent charge ${formatNPR(ag.monthly_rent_paisa)} for ${label.trim()}`);
-      await renderCollect(container);
-      onDataChanged();
+      const suggested = getDefaultPeriodLabel(ag.cycle_type || 'BS', today);
+      const label = prompt('Enter period label (e.g., Poush 2083 or 2026-12):', suggested);
+      if (!label || !label.trim()) return;
+
+      chargeBtn.disabled = true;
+      try {
+        const res = await createRentPeriodCharge(ag, label, today);
+        if (res.skipped) {
+          alert(`Duplicate prevented: "${res.label}" is already billed for this agreement.`);
+          return;
+        }
+        await reconcileAgreementPeriods(ag.id);
+        await renderCollect(container);
+        onDataChanged();
+      } catch (err) {
+        alert('Charge error: ' + err.message);
+      } finally {
+        chargeBtn.disabled = false;
+      }
       return;
     }
 
@@ -143,6 +303,9 @@ export function initCollectModule(container, refreshCallback) {
         });
         await logAudit('transaction', revId, 'reverse', `Reversed tx ${txId}: ${reason.trim()}`);
       });
+      if (tx.agreement_id) {
+        await reconcileAgreementPeriods(tx.agreement_id);
+      }
       await renderCollect(container);
       onDataChanged();
       return;
@@ -200,6 +363,7 @@ export function initCollectModule(container, refreshCallback) {
           created_at: nowISO()
         });
 
+        await reconcileAgreementPeriods(ag.id);
         await logAudit('transaction', txId, 'payment', `Recorded ${formatNPR(amountPaisa)} (${receiptNo})`);
         lastReceiptTxId = txId;
         await renderCollect(container);
@@ -226,12 +390,13 @@ export function initCollectModule(container, refreshCallback) {
 
 export async function renderCollect(container) {
   try {
-    const [agreements, tenants, shops, buildings, allTx] = await Promise.all([
+    const [agreements, tenants, shops, buildings, allTx, allPeriods] = await Promise.all([
       db.agreements.where('status').equals('active').toArray(),
       db.tenants.toArray(),
       db.shops.toArray(),
       db.buildings.toArray(),
-      db.transactions.toArray()
+      db.transactions.toArray(),
+      db.rent_periods.toArray()
     ]);
 
     const tenantMap = Object.fromEntries(tenants.map((t) => [t.id, t]));
@@ -284,6 +449,9 @@ export async function renderCollect(container) {
       const t = tenantMap[ag.tenant_id];
       const s = shopMap[ag.shop_id];
       const txList = allTx.filter((x) => x.agreement_id === ag.id);
+      const agPeriods = allPeriods
+        .filter((p) => p.agreement_id === ag.id)
+        .sort((a, b) => (b.due_date_ad || '').localeCompare(a.due_date_ad || '') || (b.created_at || '').localeCompare(a.created_at || ''));
       const bal = computeBalance(txList);
 
       let receiptHtml = '';
@@ -308,7 +476,7 @@ export async function renderCollect(container) {
       bodyHtml = `
         <div class="row">
           <button class="btn btn-sm" data-collect-back="1">← Back to Shops</button>
-          <button class="btn btn-sm" data-add-monthly-charge="${ag.id}">+ Add Monthly Charge</button>
+          <button class="btn btn-sm" data-add-monthly-charge="${ag.id}">+ Bill Rent Period</button>
         </div>
 
         ${receiptHtml}
@@ -325,6 +493,24 @@ export async function renderCollect(container) {
               <div class="stat-label">Outstanding Balance</div>
               <div class="stat-value" style="font-size:1.05rem; color: ${bal.outstanding > 0 ? 'var(--warning)' : 'var(--success)'};">${formatNPR(bal.outstanding)}</div>
             </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Rent Periods (${agPeriods.length})</h2>
+          <p class="muted" style="margin-bottom:6px;">Duplicate labels are blocked. Payments clear opening dues first, then oldest period.</p>
+          <div class="list">
+            ${agPeriods.length === 0 ? '<p class="muted">No rent periods billed yet. Tap <strong>+ Bill Rent Period</strong> above.</p>' : agPeriods.map((p) => {
+              const badgeCls = p.status === 'paid' ? 'badge-ok' : (p.status === 'partial' ? 'badge-warn' : 'badge-vacant');
+              return `
+              <div class="list-item">
+                <div>
+                  <div class="list-item-title">${escapeHtml(p.period_label)}</div>
+                  <div class="list-item-sub">Due: ${escapeHtml(p.due_date_ad || '')} · Paid ${formatNPR(p.amount_paid_paisa)} / ${formatNPR(p.amount_due_paisa)}</div>
+                </div>
+                <span class="badge ${badgeCls}">${escapeHtml(p.status)}</span>
+              </div>`;
+            }).join('')}
           </div>
         </section>
 
@@ -379,7 +565,10 @@ export async function renderCollect(container) {
 
       bodyHtml = `
         <section class="card">
-          <h2>Quick Collect</h2>
+          <div class="row">
+            <h2>Quick Collect</h2>
+            ${agreements.length > 0 ? `<button class="btn btn-sm btn-primary" data-bulk-generate-periods="1">+ Bill All Active</button>` : ''}
+          </div>
           <label class="field" style="margin-top:8px;">Search shop, tenant, or building
             <input id="collect-search" type="search" value="${escapeHtml(searchQuery)}" placeholder="e.g., B1-G-01 or Ram" />
           </label>
@@ -388,11 +577,12 @@ export async function renderCollect(container) {
               const s = shopMap[a.shop_id];
               const t = tenantMap[a.tenant_id];
               const bal = computeBalance(allTx.filter((x) => x.agreement_id === a.id));
+              const openPeriods = allPeriods.filter((p) => p.agreement_id === a.id && p.status !== 'paid').length;
               return `
               <div class="list-item" style="cursor:pointer;" data-open-agreement="${a.id}">
                 <div>
                   <div class="list-item-title">${escapeHtml(s?.display_code || 'Shop')} · ${escapeHtml(t?.name || 'Tenant')}</div>
-                  <div class="list-item-sub">Rent: ${formatNPR(a.monthly_rent_paisa)}/mo · Due day ${a.due_day}</div>
+                  <div class="list-item-sub">Rent: ${formatNPR(a.monthly_rent_paisa)}/mo · Due day ${a.due_day}${openPeriods > 0 ? ` · ${openPeriods} open period(s)` : ''}</div>
                 </div>
                 <div style="text-align:right;">
                   <div class="list-item-title" style="font-size:0.88rem;">${formatNPR(bal.outstanding)}</div>
