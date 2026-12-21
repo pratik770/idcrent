@@ -1,5 +1,6 @@
-// js/tenants.js — Phase 2 Step 1: Tenants, Agreements & Opening Balances
+// js/tenants.js — Tenants, Agreements & Opening Balances (P0 Hardened)
 import { db, generateId, nprToPaisa, formatNPR } from './db.js';
+import { getTodayADNepal } from './bsdate.js';
 
 let activeSubTab = 'tenants';
 let onDataChanged = () => {};
@@ -65,79 +66,85 @@ export function initTenantsModule(container, refreshCallback) {
     const type = form.dataset.tform;
     if (!type) return;
 
-    const data = Object.fromEntries(new FormData(form).entries());
-    const orgId = await getOrgId();
+    const submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
 
-    if (type === 'tenant') {
-      const id = generateId();
-      await db.tenants.add({
-        id,
-        organization_id: orgId,
-        tenant_type: data.tenant_type,
-        name: data.name.trim(),
-        business_name: data.business_name.trim(),
-        pan_vat: data.pan_vat.trim(),
-        phone: data.phone.trim(),
-        address: data.address.trim(),
-        guarantor: data.guarantor.trim(),
-        notes: data.notes.trim(),
-        is_active: 1,
-        created_at: nowISO()
-      });
-      await logAudit('tenant', id, 'create', `Added tenant ${data.name}`);
-    } else if (type === 'agreement') {
-      const id = generateId();
-      const rentPaisa = nprToPaisa(data.monthly_rent_npr);
-      const depositPaisa = nprToPaisa(data.deposit_npr);
-      const openingRentPaisa = nprToPaisa(data.opening_balance_npr);
+    try {
+      const data = Object.fromEntries(new FormData(form).entries());
+      const orgId = await getOrgId();
 
-      await db.transaction('rw', db.agreements, db.shops, db.transactions, db.audit_logs, async () => {
-        await db.agreements.add({
+      if (type === 'tenant') {
+        const id = generateId();
+        await db.tenants.add({
           id,
           organization_id: orgId,
-          tenant_id: data.tenant_id,
-          shop_id: data.shop_id,
-          cycle_type: data.cycle_type,
-          due_day: Number(data.due_day || 1),
-          grace_days: Number(data.grace_days || 0),
-          monthly_rent_paisa: rentPaisa,
-          security_deposit_paisa: depositPaisa,
-          start_date_ad: data.start_date_ad,
-          end_date_ad: data.end_date_ad || '',
-          start_date_bs: data.start_date_bs.trim(),
-          status: 'active',
+          tenant_type: data.tenant_type,
+          name: data.name.trim(),
+          business_name: data.business_name.trim(),
+          pan_vat: data.pan_vat.trim(),
+          phone: data.phone.trim(),
+          address: data.address.trim(),
+          guarantor: data.guarantor.trim(),
           notes: data.notes.trim(),
+          is_active: 1,
           created_at: nowISO()
         });
+        await logAudit('tenant', id, 'create', `Added tenant ${data.name}`);
+      } else if (type === 'agreement') {
+        const id = generateId();
+        const rentPaisa = nprToPaisa(data.monthly_rent_npr);
+        const depositPaisa = nprToPaisa(data.deposit_npr);
+        const openingRentPaisa = nprToPaisa(data.opening_balance_npr);
 
-        await db.shops.update(data.shop_id, { status: 'occupied' });
-
-        // If an opening balance exists from handwritten records, log it separately
-        if (openingRentPaisa > 0) {
-          await db.transactions.add({
-            id: generateId(),
-            agreement_id: id,
-            shop_id: data.shop_id,
+        await db.transaction('rw', db.agreements, db.shops, db.transactions, db.audit_logs, async () => {
+          await db.agreements.add({
+            id,
+            organization_id: orgId,
             tenant_id: data.tenant_id,
-            tx_type: 'opening_balance_rent',
-            amount_paisa: openingRentPaisa,
-            tx_date_ad: data.start_date_ad,
-            source_reliability: data.reliability || 'estimated',
-            payment_method: 'opening_balance',
-            notes: 'Opening rent balance migrated from prior records',
-            status: 'completed',
-            reversal_of_id: null,
+            shop_id: data.shop_id,
+            cycle_type: data.cycle_type,
+            due_day: Number(data.due_day || 1),
+            grace_days: Number(data.grace_days || 0),
+            monthly_rent_paisa: rentPaisa,
+            security_deposit_paisa: depositPaisa,
+            start_date_ad: data.start_date_ad,
+            end_date_ad: data.end_date_ad || '',
+            start_date_bs: data.start_date_bs.trim(),
+            status: 'active',
+            notes: data.notes.trim(),
             created_at: nowISO()
           });
-        }
 
-        await logAudit('agreement', id, 'create', `Created agreement for shop ${data.shop_id} (${formatNPR(rentPaisa)}/mo)`);
-      });
+          await db.shops.update(data.shop_id, { status: 'occupied' });
+
+          if (openingRentPaisa > 0) {
+            await db.transactions.add({
+              id: generateId(),
+              agreement_id: id,
+              shop_id: data.shop_id,
+              tenant_id: data.tenant_id,
+              tx_type: 'opening_balance_rent',
+              amount_paisa: openingRentPaisa,
+              tx_date_ad: data.start_date_ad,
+              source_reliability: data.reliability || 'estimated',
+              payment_method: 'opening_balance',
+              notes: 'Opening rent balance migrated from prior records',
+              status: 'completed',
+              reversal_of_id: null,
+              created_at: nowISO()
+            });
+          }
+
+          await logAudit('agreement', id, 'create', `Created agreement for shop ${data.shop_id} (${formatNPR(rentPaisa)}/mo)`);
+        });
+      }
+
+      form.reset();
+      await renderTenants(container);
+      onDataChanged();
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
-
-    form.reset();
-    await renderTenants(container);
-    onDataChanged();
   });
 
   return renderTenants(container);
@@ -256,7 +263,7 @@ export async function renderTenants(container) {
               <input name="grace_days" type="number" min="0" max="60" value="0" />
             </label>
             <label class="field">Start Date (AD) *
-              <input name="start_date_ad" type="date" value="${new Date().toISOString().slice(0, 10)}" required />
+              <input name="start_date_ad" type="date" value="${getTodayADNepal()}" required />
             </label>
             <label class="field">Start Date (BS label, e.g., 2083-09-05)
               <input name="start_date_bs" placeholder="YYYY-MM-DD (BS)" />
