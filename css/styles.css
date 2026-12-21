@@ -1,4 +1,4 @@
-/* css/styles.css — IDCRent Mobile-First Theme (Fixed Flush Bottom Nav + Safe Areas) */
+/* css/styles.css — IDCRent Mobile-First Theme (Flush Bottom Nav v22) */
 
 :root {
   color-scheme: dark;
@@ -80,7 +80,7 @@ main {
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
-  padding: 14px 14px calc(76px + env(safe-area-inset-bottom));
+  padding: 14px 14px calc(92px + env(safe-area-inset-bottom));
 }
 
 .view {
@@ -353,7 +353,7 @@ input[type="date"]::-webkit-datetime-edit-fields-wrapper {
   margin-top: 2px;
 }
 
-/* Bottom Navigation — Flush fixed to bottom edge on iOS Safari PWA */
+/* Bottom Navigation — Flush to the very bottom edge on iPhone PWA */
 .bottom-nav {
   position: fixed;
   bottom: 0;
@@ -365,7 +365,7 @@ input[type="date"]::-webkit-datetime-edit-fields-wrapper {
   align-items: center;
   background: var(--surface);
   border-top: 1px solid var(--border);
-  padding: 8px 4px calc(10px + env(safe-area-inset-bottom));
+  padding: 8px 4px calc(18px + env(safe-area-inset-bottom));
 }
 
 .nav-btn {
