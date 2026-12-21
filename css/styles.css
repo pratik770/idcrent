@@ -1,4 +1,4 @@
-/* css/styles.css — IDCRent Mobile-First Theme + Safe Area & iOS Date/Select Fixes */
+/* css/styles.css — IDCRent Mobile-First Theme (Locked Header & Bottom Nav) */
 
 :root {
   color-scheme: dark;
@@ -37,19 +37,26 @@
   padding: 0;
 }
 
+/* Lock viewport so header and bottom-nav NEVER jump on iOS Safari */
 html, body {
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   font-size: 15px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
 }
 
 header {
-  position: sticky;
-  top: 0;
+  flex: 0 0 auto;
   z-index: 40;
   display: flex;
   align-items: center;
@@ -65,10 +72,16 @@ header {
   letter-spacing: -0.02em;
 }
 
+/* Only main scrolls — keeps header and bottom bar rock-solid */
 main {
-  padding: 14px 14px 88px;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  width: 100%;
   max-width: 720px;
   margin: 0 auto;
+  padding: 14px 14px 28px;
 }
 
 .view {
@@ -341,12 +354,9 @@ input[type="date"]::-webkit-datetime-edit-fields-wrapper {
   margin-top: 2px;
 }
 
-/* Bottom Navigation */
+/* Bottom Navigation — Fixed flex row at bottom, never shifts on scroll */
 .bottom-nav {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  flex: 0 0 auto;
   z-index: 50;
   display: flex;
   justify-content: space-around;
@@ -357,6 +367,7 @@ input[type="date"]::-webkit-datetime-edit-fields-wrapper {
 }
 
 .nav-btn {
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -366,7 +377,7 @@ input[type="date"]::-webkit-datetime-edit-fields-wrapper {
   color: var(--muted);
   font-size: 0.72rem;
   font-weight: 600;
-  padding: 4px 8px;
+  padding: 4px 4px;
   cursor: pointer;
 }
 
