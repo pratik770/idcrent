@@ -1,9 +1,9 @@
-const CACHE_NAME = 'idcrent-shell-v18';
+const CACHE_NAME = 'idcrent-shell-v19';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './css/styles.css?v=18',
+  './css/styles.css?v=19',
   './js/db.js',
   './js/bsdate.js',
   './js/properties.js',
