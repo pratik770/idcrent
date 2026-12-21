@@ -133,6 +133,21 @@
       </section>
       
       <section class="card">
+        <h2>BS ↔ AD Date Converter</h2>
+        <div class="form-stack">
+          <label class="field">AD Date (Gregorian)
+            <input id="conv-ad-input" type="date" />
+          </label>
+          <button id="conv-ad-to-bs" class="btn btn-primary btn-sm">Convert AD → BS</button>
+          <label class="field">BS Date (YYYY-MM-DD)
+            <input id="conv-bs-input" type="text" placeholder="e.g., 2083-09-06" />
+          </label>
+          <button id="conv-bs-to-ad" class="btn btn-sm">Convert BS → AD</button>
+          <p id="conv-result" class="muted" style="font-weight:600;"></p>
+        </div>
+      </section>
+      
+      <section class="card">
         <div class="row">
           <h2>Audit Log (Recent 50)</h2>
           <button id="refresh-audit-btn" class="btn btn-sm">Refresh</button>
