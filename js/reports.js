@@ -1,4 +1,4 @@
-// js/reports.js — BS Month, Shrawan–Ashadh Fiscal Year Filters & CSV Exports (P1 Complete)
+// js/reports.js — BS Month, Shrawan–Ashadh Fiscal Year Filters, Equity Split & CSV Exports (v5)
 import { db, formatNPR } from './db.js';
 import { getTodayADNepal, adToBsString } from './bsdate.js';
 
@@ -47,7 +47,6 @@ function paisaToDecimal(paisa) {
   return (Number(paisa || 0) / 100).toFixed(2);
 }
 
-// Convert AD YYYY-MM-DD to BS metadata { bs, year, month, monthKey, monthLabel, fy }
 function getBsMeta(adDate) {
   if (!adDate) return null;
   const bs = adToBsString(adDate);
@@ -55,7 +54,6 @@ function getBsMeta(adDate) {
   const [year, month] = bs.split('-').map(Number);
   if (!year || !month || month < 1 || month > 12) return null;
 
-  // Nepal Fiscal Year: Shrawan (4) to Ashadh (3) of next BS year
   const fyStart = month >= 4 ? year : year - 1;
   const fyEndShort = String(fyStart + 1).slice(-2);
   const fy = `${fyStart}/${fyEndShort}`;
@@ -284,10 +282,12 @@ async function handleExport(type) {
 
 export async function renderReports(container) {
   try {
-    const [buildings, shops, tenants, agreements, allTx, expenses, dists] = await Promise.all([
+    const [buildings, shops, tenants, owners, shares, agreements, allTx, expenses, dists] = await Promise.all([
       db.buildings.where('is_active').equals(1).toArray(),
       db.shops.toArray(),
       db.tenants.toArray(),
+      db.owners.where('is_active').equals(1).toArray(),
+      db.ownership_shares.toArray(),
       db.agreements.toArray(),
       db.transactions.toArray(),
       db.expenses.toArray(),
@@ -305,6 +305,8 @@ export async function renderReports(container) {
     const bldMap = Object.fromEntries(buildings.map((b) => [b.id, b.name]));
     const shopMap = Object.fromEntries(shops.map((s) => [s.id, s]));
     const tenantMap = Object.fromEntries(tenants.map((t) => [t.id, t]));
+    const ownMap = Object.fromEntries(owners.map((o) => [o.id, o.name]));
+    const activeShares = shares.filter((s) => !s.deleted_at);
 
     const activeAgreements = agreements.filter((a) => a.status === 'active');
     const rentTotals = computeRentBalance(fTx);
@@ -351,6 +353,7 @@ export async function renderReports(container) {
     const tabs = [
       { id: 'summary', label: 'Summary' },
       { id: 'outstanding', label: 'Outstanding' },
+      { id: 'equity', label: 'Equity Split' },
       { id: 'exports', label: 'CSV Exports' }
     ];
 
@@ -419,6 +422,52 @@ export async function renderReports(container) {
               </div>`;
             }).join('')}
           </div>
+        </section>
+      `;
+    } else if (activeSubTab === 'equity') {
+      // Compute building-wise rent collected minus paid expenses, then split by ownership_shares
+      const bldRows = buildings.map((b) => {
+        const bShopIds = new Set(shops.filter((s) => s.building_id === b.id).map((s) => s.id));
+        const bRentPaid = fTx
+          .filter((tx) => tx.status !== 'reversed' && tx.tx_type === 'rent_payment' && bShopIds.has(tx.shop_id))
+          .reduce((sum, tx) => sum + Number(tx.amount_paisa || 0), 0);
+        const bExpenses = fExpenses
+          .filter((ex) => ex.status === 'paid' && ex.building_id === b.id)
+          .reduce((sum, ex) => sum + Number(ex.amount_paisa || 0), 0);
+        const bNet = bRentPaid - bExpenses;
+        const bShares = activeShares.filter((sh) => sh.building_id === b.id);
+        return { b, bRentPaid, bExpenses, bNet, bShares };
+      });
+
+      bodyHtml = `
+        <section class="card">
+          <h2>Owner Equity Split (${escapeHtml(periodLabel)})</h2>
+          <p class="muted" style="margin-bottom:8px;">Calculated from Rent Collected minus Building-Assigned Paid Expenses.</p>
+          ${bldRows.length === 0 ? '<p class="muted">No buildings yet.</p>' : bldRows.map((row) => `
+            <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+              <div class="row">
+                <strong>${escapeHtml(row.b.name)}</strong>
+                <span class="badge ${row.bNet >= 0 ? 'badge-ok' : 'badge-warn'}">Net: ${formatNPR(row.bNet)}</span>
+              </div>
+              <p class="muted" style="margin:4px 0 8px;">Rent: ${formatNPR(row.bRentPaid)} · Expenses: ${formatNPR(row.bExpenses)}</p>
+              ${row.bShares.length === 0
+                ? '<p class="muted">No equity shares assigned yet (set in Open Ops → Owners).</p>'
+                : `<div class="list">
+                    ${row.bShares.map((sh) => {
+                      const shareAmt = Math.round((row.bNet * Number(sh.share_percent || 0)) / 100);
+                      return `
+                      <div class="list-item">
+                        <div>
+                          <div class="list-item-title">${escapeHtml(ownMap[sh.owner_id] || 'Owner')}</div>
+                          <div class="list-item-sub">${Number(sh.share_percent)}% equity share</div>
+                        </div>
+                        <div class="list-item-title">${formatNPR(shareAmt)}</div>
+                      </div>`;
+                    }).join('')}
+                  </div>`
+              }
+            </div>
+          `).join('')}
         </section>
       `;
     } else {
