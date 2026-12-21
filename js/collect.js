@@ -1,5 +1,6 @@
-// js/collect.js — Phase 3 Step 1: Collector Interface, Payments, Receipts & Reversals
-import { db, generateId, nprToPaisa, formatNPR } from './db.js';
+// js/collect.js — Collector Interface, Payments, Receipts & Reversals (P0 Hardened)
+import { db, generateId, getNextReceiptNumber, nprToPaisa, formatNPR } from './db.js';
+import { getTodayADNepal } from './bsdate.js';
 
 let activeSubTab = 'collect';
 let searchQuery = '';
@@ -42,20 +43,12 @@ function computeBalance(txList) {
     } else if (tx.tx_type === 'rent_payment') {
       paid += Number(tx.amount_paisa || 0);
     }
-    // Skip 'reversal' entries here because the original payment is already marked 'reversed'
   }
   return {
     charged,
     paid,
     outstanding: charged - paid
   };
-}
-
-async function getNextReceiptNumber() {
-  const setting = await db.app_settings.get('receipt_seq');
-  const next = setting ? Number(setting.value) + 1 : 1001;
-  await db.app_settings.put({ key: 'receipt_seq', value: next });
-  return `IDC-${next}`;
 }
 
 export function initCollectModule(container, refreshCallback) {
@@ -99,7 +92,7 @@ export function initCollectModule(container, refreshCallback) {
       const agId = chargeBtn.dataset.addMonthlyCharge;
       const ag = await db.agreements.get(agId);
       if (!ag) return;
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getTodayADNepal();
       const label = prompt('Enter period label (e.g., Poush 2083 or Dec 2026):', today.slice(0, 7));
       if (!label) return;
       const txId = generateId();
@@ -141,7 +134,7 @@ export function initCollectModule(container, refreshCallback) {
           tenant_id: tx.tenant_id,
           tx_type: 'reversal',
           amount_paisa: tx.tx_type === 'rent_payment' ? -tx.amount_paisa : 0,
-          tx_date_ad: new Date().toISOString().slice(0, 10),
+          tx_date_ad: getTodayADNepal(),
           payment_method: tx.payment_method,
           notes: `Reversal of ${tx.receipt_no || tx.id}: ${reason.trim()}`,
           status: 'completed',
@@ -173,51 +166,58 @@ export function initCollectModule(container, refreshCallback) {
     const type = form.dataset.cform;
     if (!type) return;
 
-    const data = Object.fromEntries(new FormData(form).entries());
+    const submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
 
-    if (type === 'payment') {
-      const ag = await db.agreements.get(selectedAgreementId);
-      if (!ag) return;
-      const amountPaisa = nprToPaisa(data.amount_npr);
-      if (amountPaisa <= 0) {
-        alert('Enter a payment amount greater than 0.');
-        return;
+    try {
+      const data = Object.fromEntries(new FormData(form).entries());
+
+      if (type === 'payment') {
+        const ag = await db.agreements.get(selectedAgreementId);
+        if (!ag) return;
+        const amountPaisa = nprToPaisa(data.amount_npr);
+        if (amountPaisa <= 0) {
+          alert('Enter a payment amount greater than 0.');
+          return;
+        }
+
+        const receiptNo = await getNextReceiptNumber();
+        const txId = generateId();
+        await db.transactions.add({
+          id: txId,
+          agreement_id: ag.id,
+          shop_id: ag.shop_id,
+          tenant_id: ag.tenant_id,
+          tx_type: 'rent_payment',
+          amount_paisa: amountPaisa,
+          tx_date_ad: data.tx_date_ad,
+          payment_method: data.payment_method,
+          reference_no: data.reference_no.trim(),
+          receipt_no: receiptNo,
+          notes: data.notes.trim(),
+          status: 'completed',
+          reversal_of_id: null,
+          created_at: nowISO()
+        });
+
+        await logAudit('transaction', txId, 'payment', `Recorded ${formatNPR(amountPaisa)} (${receiptNo})`);
+        lastReceiptTxId = txId;
+        await renderCollect(container);
+        onDataChanged();
+      } else if (type === 'zero-visit') {
+        const ag = await db.agreements.get(selectedAgreementId);
+        if (!ag) return;
+        await logAudit(
+          'collection_attempt',
+          ag.id,
+          'zero_payment_visit',
+          `Zero-payment visit: ${data.remarks.trim()}`
+        );
+        alert('Collection attempt logged (no financial transaction created).');
+        form.reset();
       }
-
-      const receiptNo = await getNextReceiptNumber();
-      const txId = generateId();
-      await db.transactions.add({
-        id: txId,
-        agreement_id: ag.id,
-        shop_id: ag.shop_id,
-        tenant_id: ag.tenant_id,
-        tx_type: 'rent_payment',
-        amount_paisa: amountPaisa,
-        tx_date_ad: data.tx_date_ad,
-        payment_method: data.payment_method,
-        reference_no: data.reference_no.trim(),
-        receipt_no: receiptNo,
-        notes: data.notes.trim(),
-        status: 'completed',
-        reversal_of_id: null,
-        created_at: nowISO()
-      });
-
-      await logAudit('transaction', txId, 'payment', `Recorded ${formatNPR(amountPaisa)} (${receiptNo})`);
-      lastReceiptTxId = txId;
-      await renderCollect(container);
-      onDataChanged();
-    } else if (type === 'zero-visit') {
-      const ag = await db.agreements.get(selectedAgreementId);
-      if (!ag) return;
-      await logAudit(
-        'collection_attempt',
-        ag.id,
-        'zero_payment_visit',
-        `Zero-payment visit: ${data.remarks.trim()}`
-      );
-      alert('Collection attempt logged (no financial transaction created).');
-      form.reset();
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 
@@ -345,7 +345,7 @@ export async function renderCollect(container) {
               </select>
             </label>
             <label class="field">Date (AD) *
-              <input name="tx_date_ad" type="date" value="${new Date().toISOString().slice(0, 10)}" required />
+              <input name="tx_date_ad" type="date" value="${getTodayADNepal()}" required />
             </label>
             <label class="field">Reference / Cheque No. (Optional)
               <input name="reference_no" placeholder="Txn ID / Cheque #" />
