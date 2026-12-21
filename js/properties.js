@@ -1,4 +1,4 @@
-// js/properties.js — Phase 1 Step 2: Property Hierarchy CRUD
+// js/properties.js — Phase 1 Step 2 + Polishing #2: Property Hierarchy CRUD + Shop QR Codes
 import { db, generateId } from './db.js';
 
 let activeSubTab = 'buildings';
@@ -42,14 +42,50 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function openShopQR(shop, buildingName) {
+  const modal = document.getElementById('qr-modal');
+  const title = document.getElementById('qr-title');
+  const sub = document.getElementById('qr-sub');
+  const canvasWrap = document.getElementById('qr-canvas');
+  if (!modal || !canvasWrap) return;
+
+  title.textContent = shop.display_code;
+  sub.textContent = `${buildingName}${shop.name ? ' · ' + shop.name : ''}`;
+  canvasWrap.innerHTML = '';
+
+  if (typeof QRCode === 'undefined') {
+    canvasWrap.innerHTML = '<p style="color:#000;">QR library not loaded yet. Check for App Update while online.</p>';
+  } else {
+    new QRCode(canvasWrap, {
+      text: `idcrent://shop/${shop.id}`,
+      width: 200,
+      height: 200,
+      colorDark: '#0f172a',
+      colorLight: '#ffffff'
+    });
+  }
+
+  modal.style.display = 'flex';
+}
+
 export function initPropertiesModule(container, refreshCallback) {
   onDataChanged = refreshCallback;
 
-  container.addEventListener('click', (e) => {
+  container.addEventListener('click', async (e) => {
     const tabBtn = e.target.closest('[data-subtab]');
     if (tabBtn) {
       activeSubTab = tabBtn.dataset.subtab;
       renderProperties(container);
+      return;
+    }
+
+    const qrBtn = e.target.closest('[data-qr-shop]');
+    if (qrBtn) {
+      const shop = await db.shops.get(qrBtn.dataset.qrShop);
+      if (shop) {
+        const bld = await db.buildings.get(shop.building_id);
+        openShopQR(shop, bld ? bld.name : 'Building');
+      }
       return;
     }
 
@@ -394,7 +430,8 @@ export async function renderProperties(container) {
                 <div class="list-item-sub">${escapeHtml(bldMap[s.building_id] || 'Unknown')}${s.floor_id ? ' · ' + escapeHtml(flrMap[s.floor_id] || '') : ''}${s.area_sqft ? ' · ' + s.area_sqft + ' sq.ft' : ''}</div>
               </div>
               <div class="row">
-                <span class="badge badge-vacant">${escapeHtml(s.status)}</span>
+                <span class="badge ${s.status === 'occupied' ? 'badge-ok' : 'badge-vacant'}">${escapeHtml(s.status)}</span>
+                <button class="btn btn-sm" data-qr-shop="${s.id}">QR</button>
                 <button class="btn btn-sm btn-danger" data-delete-type="shop" data-delete-id="${s.id}">Del</button>
               </div>
             </div>
