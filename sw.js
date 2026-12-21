@@ -1,10 +1,11 @@
-const CACHE_NAME = 'idcrent-shell-v12';
+const CACHE_NAME = 'idcrent-shell-v13';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './css/styles.css',
   './js/db.js',
+  './js/bsdate.js',
   './js/properties.js',
   './js/tenants.js',
   './js/collect.js',
@@ -14,7 +15,8 @@ const ASSETS = [
   './js/backup.js',
   './js/app.js',
   'https://cdn.jsdelivr.net/npm/dexie@4.0.8/dist/dexie.min.js',
-  'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js'
+  'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js',
+  'https://cdn.jsdelivr.net/npm/@remotemerge/nepali-date-converter@1.2.7/+esm'
 ];
 
 self.addEventListener('install', (event) => {
