@@ -90,7 +90,6 @@ async function updateVersionBadge() {
   const verEl = document.getElementById('app-version-info');
   if (!verEl) return;
 
-  // Read ?v=XX from the loaded styles.css link
   const cssLink = document.querySelector('link[href*="styles.css"]');
   let cssVer = 'unversioned';
   if (cssLink) {
@@ -102,7 +101,6 @@ async function updateVersionBadge() {
     }
   }
 
-  // Also check active Cache Storage name (e.g., idcrent-shell-v23)
   let swCache = 'none';
   if ('caches' in window) {
     try {
@@ -112,7 +110,7 @@ async function updateVersionBadge() {
     } catch (_) {}
   }
 
-  verEl.textContent = `CSS Version: v${cssVer} · Cache: ${swCache}`;
+  verEl.textContent = `CSS Version: ${cssVer} · Cache: ${swCache}`;
 }
 
 async function renderAuditLogs() {
@@ -309,7 +307,7 @@ async function boot() {
     await initReportsModule(reportsView);
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch((err) => {
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch((err) => {
         console.warn('Service worker registration failed:', err);
       });
     }
