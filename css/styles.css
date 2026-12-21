@@ -1,12 +1,10 @@
-/* css/styles.css — IDCRent Mobile-First Theme (Floating Pill Dock v27) */
+/* css/styles.css — IDCRent Mobile-First Theme (Solid Flex Bottom Nav v28) */
 
 :root {
   color-scheme: dark;
   --bg: #0f172a;
   --surface: #1e293b;
   --surface-2: #0b1220;
-  --dock-bg: rgba(30, 41, 59, 0.92);
-  --dock-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   --nav-active-bg: rgba(59, 130, 246, 0.16);
   --border: #334155;
   --text: #f8fafc;
@@ -24,8 +22,6 @@
   --bg: #f1f5f9;
   --surface: #ffffff;
   --surface-2: #f8fafc;
-  --dock-bg: rgba(255, 255, 255, 0.92);
-  --dock-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
   --nav-active-bg: rgba(37, 99, 235, 0.12);
   --border: #cbd5e1;
   --text: #0f172a;
@@ -43,7 +39,6 @@
   padding: 0;
 }
 
-/* Match html to --bg so space around the floating dock looks intentional */
 html {
   height: 100%;
   overflow: hidden;
@@ -80,7 +75,7 @@ header {
   letter-spacing: -0.02em;
 }
 
-/* Only main scrolls — extra bottom clearance for the floating pill dock */
+/* Scrollable main area — stops cleanly above the bottom bar */
 main {
   flex: 1 1 auto;
   overflow-y: auto;
@@ -89,7 +84,7 @@ main {
   width: 100%;
   max-width: 720px;
   margin: 0 auto;
-  padding: 14px 14px calc(96px + env(safe-area-inset-bottom));
+  padding: 14px 14px 20px;
 }
 
 .view {
@@ -362,26 +357,17 @@ input[type="date"]::-webkit-datetime-edit-fields-wrapper {
   margin-top: 2px;
 }
 
-/* Bottom Navigation — Floating Pill Dock */
+/* Bottom Navigation — solid flex bar, blends into bottom safe area */
 .bottom-nav {
-  position: fixed;
-  bottom: calc(10px + env(safe-area-inset-bottom));
-  left: 12px;
-  right: 12px;
-  max-width: 696px;
-  margin: 0 auto;
+  flex: 0 0 auto;
   z-index: 50;
   display: flex;
   justify-content: space-around;
   align-items: center;
   gap: 2px;
-  padding: 6px;
-  border-radius: 22px;
-  background: var(--dock-bg);
-  border: 1px solid var(--border);
-  box-shadow: var(--dock-shadow);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  padding: 8px 4px 10px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
 }
 
 .nav-btn {
@@ -392,13 +378,12 @@ input[type="date"]::-webkit-datetime-edit-fields-wrapper {
   gap: 2px;
   background: transparent;
   border: none;
-  border-radius: 16px;
+  border-radius: 10px;
   color: var(--muted);
   font-size: 0.7rem;
   font-weight: 600;
   padding: 6px 2px;
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .nav-btn.active {
