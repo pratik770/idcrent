@@ -1,4 +1,4 @@
-import { db, initializeDatabase, checkStorageStatus, formatNPR } from './db.js';
+import { db, initializeDatabase, checkStorageStatus, formatNPR, getDeviceId, hashPin } from './db.js';
 import { initPropertiesModule, renderProperties } from './properties.js';
 import { initTenantsModule, renderTenants } from './tenants.js';
 import { initCollectModule, renderCollect } from './collect.js';
@@ -6,7 +6,17 @@ import { initUtilitiesModule, renderUtilities } from './utilities.js';
 import { initFinanceModule, renderFinance } from './finance.js';
 import { initReportsModule, renderReports } from './reports.js';
 import { exportEncryptedBackup, restoreEncryptedBackup } from './backup.js';
+import { exportSyncDelta, importSyncDelta } from './sync.js';
 import { getTodayBSPretty, getTodayADNepal, adToBsPretty, adToBsString, bsToAdString } from './bsdate.js';
+
+const BS_MONTHS = [
+  'Baisakh', 'Jestha', 'Ashadh', 'Shrawan', 'Bhadra', 'Ashwin',
+  'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra'
+];
+
+// Dashboard Period Filter State
+let dashFilterMode = 'all'; // 'all' | 'fy' | 'month'
+let dashFilterValue = '';
 
 const themeBtn = document.getElementById('theme-toggle');
 const dbStatusBadge = document.getElementById('db-status');
@@ -16,6 +26,9 @@ const updateBtn = document.getElementById('check-update-btn');
 const openOpsBtn = document.getElementById('open-ops-btn');
 const openReportsBtn = document.getElementById('open-reports-btn');
 const todayBsEl = document.getElementById('today-bs-date');
+
+const dashFilterModeEl = document.getElementById('dash-filter-mode');
+const dashFilterValueEl = document.getElementById('dash-filter-value');
 
 const statBuildings = document.getElementById('stat-buildings');
 const statShops = document.getElementById('stat-shops');
@@ -29,6 +42,18 @@ const utilitiesView = document.getElementById('view-utilities');
 const financeView = document.getElementById('view-finance');
 const reportsView = document.getElementById('view-reports');
 
+// PIN Lock UI
+const pinLockScreen = document.getElementById('pin-lock-screen');
+const pinUnlockInput = document.getElementById('pin-unlock-input');
+const pinUnlockBtn = document.getElementById('pin-unlock-btn');
+const pinUnlockError = document.getElementById('pin-unlock-error');
+const pinStatusEl = document.getElementById('pin-status');
+const pinSetupInput = document.getElementById('pin-setup-input');
+const pinSaveBtn = document.getElementById('pin-save-btn');
+const pinLockNowBtn = document.getElementById('pin-lock-now-btn');
+const pinDisableBtn = document.getElementById('pin-disable-btn');
+const pinFeedback = document.getElementById('pin-feedback');
+
 // Backup & Restore UI
 const exportBtn = document.getElementById('export-backup-btn');
 const backupPass = document.getElementById('backup-passphrase');
@@ -37,6 +62,13 @@ const restoreBtn = document.getElementById('restore-backup-btn');
 const restoreFile = document.getElementById('restore-file');
 const restorePass = document.getElementById('restore-passphrase');
 const restoreFeedback = document.getElementById('restore-feedback');
+
+// Sync Delta UI
+const syncDeviceInfo = document.getElementById('sync-device-info');
+const exportDeltaBtn = document.getElementById('export-delta-btn');
+const importDeltaFile = document.getElementById('import-delta-file');
+const importDeltaBtn = document.getElementById('import-delta-btn');
+const syncFeedback = document.getElementById('sync-feedback');
 
 // Audit Log UI
 const auditLogList = document.getElementById('audit-log-list');
@@ -48,6 +80,34 @@ const convBsInput = document.getElementById('conv-bs-input');
 const convAdToBsBtn = document.getElementById('conv-ad-to-bs');
 const convBsToAdBtn = document.getElementById('conv-bs-to-ad');
 const convResult = document.getElementById('conv-result');
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function getBsMeta(adDate) {
+  if (!adDate) return null;
+  const bs = adToBsString(adDate);
+  if (!bs) return null;
+  const [year, month] = bs.split('-').map(Number);
+  if (!year || !month || month < 1 || month > 12) return null;
+  const fyStart = month >= 4 ? year : year - 1;
+  const fy = `${fyStart}/${String(fyStart + 1).slice(-2)}`;
+  const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+  const monthLabel = `${BS_MONTHS[month - 1]} ${year}`;
+  return { bs, year, month, monthKey, monthLabel, fy };
+}
+
+function matchesDashFilter(adDate) {
+  if (dashFilterMode === 'all' || !dashFilterValue) return true;
+  const meta = getBsMeta(adDate);
+  if (!meta) return false;
+  return dashFilterMode === 'fy' ? meta.fy === dashFilterValue : meta.monthKey === dashFilterValue;
+}
 
 if (convAdInput) convAdInput.value = getTodayADNepal();
 if (convAdToBsBtn) {
@@ -66,14 +126,6 @@ if (convBsToAdBtn) {
   });
 }
 
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   themeBtn.textContent = theme === 'dark' ? '☀️ Light' : '🌙 Dark';
@@ -85,6 +137,70 @@ themeBtn.addEventListener('click', async () => {
   applyTheme(next);
   await db.app_settings.put({ key: 'theme', value: next });
 });
+
+async function refreshPinUI() {
+  const pinRow = await db.app_settings.get('app_pin_hash');
+  const enabled = !!(pinRow && pinRow.value);
+  if (pinStatusEl) {
+    pinStatusEl.textContent = enabled
+      ? 'PIN lock is ENABLED on this device.'
+      : 'PIN lock is currently OFF.';
+  }
+  if (pinLockNowBtn) pinLockNowBtn.style.display = enabled ? '' : 'none';
+  if (pinDisableBtn) pinDisableBtn.style.display = enabled ? '' : 'none';
+  return enabled;
+}
+
+if (pinSaveBtn) {
+  pinSaveBtn.addEventListener('click', async () => {
+    const pin = (pinSetupInput.value || '').trim();
+    if (!/^\d{4,8}$/.test(pin)) {
+      pinFeedback.textContent = 'PIN must be 4 to 8 digits.';
+      return;
+    }
+    const hashed = await hashPin(pin);
+    await db.app_settings.put({ key: 'app_pin_hash', value: hashed });
+    pinSetupInput.value = '';
+    pinFeedback.textContent = 'PIN saved and enabled.';
+    await refreshPinUI();
+  });
+}
+
+if (pinDisableBtn) {
+  pinDisableBtn.addEventListener('click', async () => {
+    if (!confirm('Disable local PIN lock on this device?')) return;
+    await db.app_settings.delete('app_pin_hash');
+    pinFeedback.textContent = 'PIN lock disabled.';
+    await refreshPinUI();
+  });
+}
+
+if (pinLockNowBtn) {
+  pinLockNowBtn.addEventListener('click', () => {
+    pinUnlockError.textContent = '';
+    pinUnlockInput.value = '';
+    pinLockScreen.style.display = 'flex';
+  });
+}
+
+if (pinUnlockBtn) {
+  pinUnlockBtn.addEventListener('click', async () => {
+    const pin = (pinUnlockInput.value || '').trim();
+    const saved = await db.app_settings.get('app_pin_hash');
+    if (!saved || !saved.value) {
+      pinLockScreen.style.display = 'none';
+      return;
+    }
+    const hashed = await hashPin(pin);
+    if (hashed === saved.value) {
+      pinUnlockInput.value = '';
+      pinUnlockError.textContent = '';
+      pinLockScreen.style.display = 'none';
+    } else {
+      pinUnlockError.textContent = 'Incorrect PIN. Please try again.';
+    }
+  });
+}
 
 async function updateVersionBadge() {
   const verEl = document.getElementById('app-version-info');
@@ -111,6 +227,48 @@ async function updateVersionBadge() {
   }
 
   verEl.textContent = `CSS Version: ${cssVer} · Cache: ${swCache}`;
+}
+
+async function refreshSyncUI() {
+  if (!syncDeviceInfo) return;
+  const deviceId = await getDeviceId();
+  const lastSync = await db.app_settings.get('last_sync_at');
+  syncDeviceInfo.textContent = `Device ID: ${deviceId} · Last sync: ${lastSync?.value ? new Date(lastSync.value).toLocaleString() : 'Never'}`;
+}
+
+if (exportDeltaBtn) {
+  exportDeltaBtn.addEventListener('click', async () => {
+    syncFeedback.textContent = 'Building sync delta...';
+    try {
+      const res = await exportSyncDelta();
+      syncFeedback.textContent = `Exported ${res.filename} (${res.totalRecords} record(s)).`;
+      await refreshSyncUI();
+      await renderAuditLogs();
+    } catch (err) {
+      syncFeedback.textContent = `Error: ${err.message}`;
+    }
+  });
+}
+
+if (importDeltaBtn) {
+  importDeltaBtn.addEventListener('click', async () => {
+    const file = importDeltaFile.files && importDeltaFile.files[0];
+    if (!file) {
+      syncFeedback.textContent = 'Please select a sync delta .json file first.';
+      return;
+    }
+    syncFeedback.textContent = 'Merging sync delta...';
+    try {
+      const res = await importSyncDelta(file);
+      importDeltaFile.value = '';
+      syncFeedback.textContent = `Merged from ${res.sourceDevice}: ${res.added} added, ${res.updated} updated, ${res.skipped} kept local.`;
+      await refreshDashboard();
+      await refreshSyncUI();
+      await renderAuditLogs();
+    } catch (err) {
+      syncFeedback.textContent = `Error: ${err.message}`;
+    }
+  });
 }
 
 async function renderAuditLogs() {
@@ -157,6 +315,8 @@ async function switchView(target) {
   if (target === 'reports') await renderReports(reportsView);
   if (target === 'system') {
     await updateVersionBadge();
+    await refreshPinUI();
+    await refreshSyncUI();
     await renderAuditLogs();
   }
   if (target === 'dashboard') await refreshDashboard();
@@ -168,6 +328,24 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
 
 if (openOpsBtn) openOpsBtn.addEventListener('click', () => switchView('finance'));
 if (openReportsBtn) openReportsBtn.addEventListener('click', () => switchView('reports'));
+
+if (dashFilterModeEl) {
+  dashFilterModeEl.addEventListener('change', async () => {
+    dashFilterMode = dashFilterModeEl.value;
+    const todayMeta = getBsMeta(getTodayADNepal());
+    if (dashFilterMode === 'fy') dashFilterValue = todayMeta ? todayMeta.fy : '';
+    else if (dashFilterMode === 'month') dashFilterValue = todayMeta ? todayMeta.monthKey : '';
+    else dashFilterValue = '';
+    await refreshDashboard();
+  });
+}
+
+if (dashFilterValueEl) {
+  dashFilterValueEl.addEventListener('change', async () => {
+    dashFilterValue = dashFilterValueEl.value;
+    await refreshDashboard();
+  });
+}
 
 if (exportBtn) {
   exportBtn.addEventListener('click', async () => {
@@ -255,17 +433,53 @@ async function refreshDashboard() {
     db.expenses.toArray()
   ]);
 
+  // Populate Dashboard filter dropdowns from recorded dates + today
+  if (dashFilterValueEl) {
+    if (dashFilterMode === 'all') {
+      dashFilterValueEl.style.display = 'none';
+    } else {
+      const todayMeta = getBsMeta(getTodayADNepal());
+      const fySet = new Set();
+      const monthMap = new Map();
+      if (todayMeta) {
+        fySet.add(todayMeta.fy);
+        monthMap.set(todayMeta.monthKey, todayMeta.monthLabel);
+      }
+      const addDate = (d) => {
+        const m = getBsMeta(d);
+        if (!m) return;
+        fySet.add(m.fy);
+        monthMap.set(m.monthKey, m.monthLabel);
+      };
+      allTx.forEach((tx) => addDate(tx.tx_date_ad));
+      expenses.forEach((ex) => addDate(ex.expense_date_ad));
+
+      dashFilterValueEl.style.display = '';
+      if (dashFilterMode === 'fy') {
+        const list = Array.from(fySet).sort((a, b) => b.localeCompare(a));
+        if (!dashFilterValue || !list.includes(dashFilterValue)) dashFilterValue = list[0] || '';
+        dashFilterValueEl.innerHTML = list.map((fy) => `<option value="${fy}" ${dashFilterValue === fy ? 'selected' : ''}>FY ${fy}</option>`).join('');
+      } else {
+        const list = Array.from(monthMap.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+        if (!dashFilterValue || !monthMap.has(dashFilterValue)) dashFilterValue = list[0]?.[0] || '';
+        dashFilterValueEl.innerHTML = list.map(([key, label]) => `<option value="${key}" ${dashFilterValue === key ? 'selected' : ''}>${escapeHtml(label)}</option>`).join('');
+      }
+    }
+  }
+
   let rentCollectedPaisa = 0;
   for (const tx of allTx) {
     if (tx.status === 'reversed') continue;
-    if (tx.tx_type === 'rent_payment') {
+    if (tx.tx_type === 'rent_payment' && matchesDashFilter(tx.tx_date_ad)) {
       rentCollectedPaisa += Number(tx.amount_paisa || 0);
     }
   }
 
   let paidExpensesPaisa = 0;
   for (const ex of expenses) {
-    if (ex.status === 'paid') paidExpensesPaisa += Number(ex.amount_paisa || 0);
+    if (ex.status === 'paid' && matchesDashFilter(ex.expense_date_ad)) {
+      paidExpensesPaisa += Number(ex.amount_paisa || 0);
+    }
   }
 
   statBuildings.textContent = buildings;
@@ -295,10 +509,16 @@ async function boot() {
     const savedTheme = await db.app_settings.get('theme');
     applyTheme(savedTheme ? savedTheme.value : 'dark');
 
+    const pinEnabled = await refreshPinUI();
+    if (pinEnabled && pinLockScreen) {
+      pinLockScreen.style.display = 'flex';
+    }
+
     dbStatusBadge.textContent = 'Local DB Ready';
     dbStatusBadge.className = 'badge badge-ok';
 
     await refreshDashboard();
+    await refreshSyncUI();
     await initPropertiesModule(propertiesView, refreshDashboard);
     await initTenantsModule(tenantsView, refreshDashboard);
     await initCollectModule(collectView, refreshDashboard);
