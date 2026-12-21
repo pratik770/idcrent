@@ -1,4 +1,4 @@
-// js/properties.js — Phase 1 Step 2 + Polishing #2: Property Hierarchy CRUD + Shop QR Codes
+// js/properties.js — Property Hierarchy CRUD + Shop QR Codes (P0 Hardened)
 import { db, generateId } from './db.js';
 
 let activeSubTab = 'buildings';
@@ -101,90 +101,121 @@ export function initPropertiesModule(container, refreshCallback) {
     const type = form.dataset.form;
     if (!type) return;
 
-    const data = Object.fromEntries(new FormData(form).entries());
-    const org = await ensureDefaultOrg();
+    const submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
 
-    if (type === 'org') {
-      await db.organizations.update(org.id, {
-        name: data.name.trim(),
-        city: data.city.trim()
-      });
-      await logAudit('organization', org.id, 'update', `Updated org to ${data.name}`);
-    } else if (type === 'owner') {
-      const id = generateId();
-      await db.owners.add({
-        id,
-        organization_id: org.id,
-        name: data.name.trim(),
-        phone: data.phone.trim(),
-        notes: data.notes.trim(),
-        is_active: 1,
-        created_at: nowISO()
-      });
-      await logAudit('owner', id, 'create', `Added owner ${data.name}`);
-    } else if (type === 'location') {
-      const id = generateId();
-      await db.locations.add({
-        id,
-        organization_id: org.id,
-        name: data.name.trim(),
-        city: data.city.trim(),
-        district: data.district.trim(),
-        created_at: nowISO()
-      });
-      await logAudit('location', id, 'create', `Added location ${data.name}`);
-    } else if (type === 'building') {
-      const id = generateId();
-      await db.buildings.add({
-        id,
-        organization_id: org.id,
-        location_id: data.location_id || '',
-        code: data.code.trim().toUpperCase(),
-        name: data.name.trim(),
-        address: data.address.trim(),
-        has_floors: data.has_floors === 'yes',
-        is_active: 1,
-        created_at: nowISO()
-      });
-      await logAudit('building', id, 'create', `Added building ${data.name}`);
-    } else if (type === 'floor') {
-      const id = generateId();
-      await db.floors.add({
-        id,
-        building_id: data.building_id,
-        floor_number: Number(data.floor_number || 0),
-        name: data.name.trim(),
-        created_at: nowISO()
-      });
-      await logAudit('floor', id, 'create', `Added floor ${data.name}`);
-    } else if (type === 'shop') {
-      const id = generateId();
-      await db.shops.add({
-        id,
-        organization_id: org.id,
-        building_id: data.building_id,
-        floor_id: data.floor_id || '',
-        display_code: data.display_code.trim(),
-        name: data.name.trim(),
-        area_sqft: data.area_sqft ? Number(data.area_sqft) : null,
-        electricity_meter_id: data.electricity_meter_id.trim(),
-        water_meter_id: data.water_meter_id.trim(),
-        status: 'vacant',
-        notes: data.notes.trim(),
-        created_at: nowISO()
-      });
-      await logAudit('shop', id, 'create', `Added shop ${data.display_code}`);
+    try {
+      const data = Object.fromEntries(new FormData(form).entries());
+      const org = await ensureDefaultOrg();
+
+      if (type === 'org') {
+        await db.organizations.update(org.id, {
+          name: data.name.trim(),
+          city: data.city.trim()
+        });
+        await logAudit('organization', org.id, 'update', `Updated org to ${data.name}`);
+      } else if (type === 'owner') {
+        const id = generateId();
+        await db.owners.add({
+          id,
+          organization_id: org.id,
+          name: data.name.trim(),
+          phone: data.phone.trim(),
+          notes: data.notes.trim(),
+          is_active: 1,
+          created_at: nowISO()
+        });
+        await logAudit('owner', id, 'create', `Added owner ${data.name}`);
+      } else if (type === 'location') {
+        const id = generateId();
+        await db.locations.add({
+          id,
+          organization_id: org.id,
+          name: data.name.trim(),
+          city: data.city.trim(),
+          district: data.district.trim(),
+          created_at: nowISO()
+        });
+        await logAudit('location', id, 'create', `Added location ${data.name}`);
+      } else if (type === 'building') {
+        const id = generateId();
+        await db.buildings.add({
+          id,
+          organization_id: org.id,
+          location_id: data.location_id || '',
+          code: data.code.trim().toUpperCase(),
+          name: data.name.trim(),
+          address: data.address.trim(),
+          has_floors: data.has_floors === 'yes',
+          is_active: 1,
+          created_at: nowISO()
+        });
+        await logAudit('building', id, 'create', `Added building ${data.name}`);
+      } else if (type === 'floor') {
+        const id = generateId();
+        await db.floors.add({
+          id,
+          building_id: data.building_id,
+          floor_number: Number(data.floor_number || 0),
+          name: data.name.trim(),
+          created_at: nowISO()
+        });
+        await logAudit('floor', id, 'create', `Added floor ${data.name}`);
+      } else if (type === 'shop') {
+        const id = generateId();
+        await db.shops.add({
+          id,
+          organization_id: org.id,
+          building_id: data.building_id,
+          floor_id: data.floor_id || '',
+          display_code: data.display_code.trim(),
+          name: data.name.trim(),
+          area_sqft: data.area_sqft ? Number(data.area_sqft) : null,
+          electricity_meter_id: data.electricity_meter_id.trim(),
+          water_meter_id: data.water_meter_id.trim(),
+          status: 'vacant',
+          notes: data.notes.trim(),
+          created_at: nowISO()
+        });
+        await logAudit('shop', id, 'create', `Added shop ${data.display_code}`);
+      }
+
+      form.reset();
+      await renderProperties(container);
+      onDataChanged();
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
-
-    form.reset();
-    await renderProperties(container);
-    onDataChanged();
   });
 
   return renderProperties(container);
 }
 
 async function handleArchive(type, id, container) {
+  if (type === 'shop') {
+    const [agCount, txCount, meterCount] = await Promise.all([
+      db.agreements.where('shop_id').equals(id).count(),
+      db.transactions.where('shop_id').equals(id).count(),
+      db.meters.where('shop_id').equals(id).count()
+    ]);
+    if (agCount > 0 || txCount > 0 || meterCount > 0) {
+      alert('Cannot delete this shop because it has linked agreements, transactions, or meters. Close its agreement instead to preserve history.');
+      return;
+    }
+  } else if (type === 'floor') {
+    const shopCount = await db.shops.where('floor_id').equals(id).count();
+    if (shopCount > 0) {
+      alert(`Cannot delete this floor because ${shopCount} shop(s) are assigned to it.`);
+      return;
+    }
+  } else if (type === 'location') {
+    const bldCount = await db.buildings.where('location_id').equals(id).count();
+    if (bldCount > 0) {
+      alert(`Cannot delete this location because ${bldCount} building(s) are assigned to it.`);
+      return;
+    }
+  }
+
   if (!confirm(`Remove this ${type} from the active list?`)) return;
   if (type === 'owner') await db.owners.update(id, { is_active: 0 });
   if (type === 'building') await db.buildings.update(id, { is_active: 0 });
