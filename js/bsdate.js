@@ -1,5 +1,7 @@
 // js/bsdate.js — Verified offline-capable BS <-> AD date conversion
-import DateConverter from 'https://cdn.jsdelivr.net/npm/@remotemerge/nepali-date-converter@1.2.7/+esm';
+import * as NepaliMod from 'https://cdn.jsdelivr.net/npm/@remotemerge/nepali-date-converter@1.2.7/+esm';
+
+const DateConverter = NepaliMod.default || NepaliMod.DateConverter || NepaliMod;
 
 const BS_MONTHS = [
   'Baisakh', 'Jestha', 'Ashadh', 'Shrawan', 'Bhadra', 'Ashwin',
@@ -15,7 +17,8 @@ export function adToBsString(adDateStr) {
   try {
     const { year, month, date } = new DateConverter(adDateStr).toBs();
     return `${year}-${pad(month)}-${pad(date)}`;
-  } catch {
+  } catch (err) {
+    console.warn('adToBsString error:', err);
     return '';
   }
 }
@@ -25,8 +28,8 @@ export function adToBsPretty(adDateStr) {
   try {
     const { year, month, date, day } = new DateConverter(adDateStr).toBs();
     return `${day}, ${date} ${BS_MONTHS[month - 1]} ${year} BS`;
-  } catch {
-    return '';
+  } catch (err) {
+    return `BS err: ${err.message}`;
   }
 }
 
@@ -35,7 +38,8 @@ export function bsToAdString(bsDateStr) {
   try {
     const { year, month, date } = new DateConverter(bsDateStr).toAd();
     return `${year}-${pad(month)}-${pad(date)}`;
-  } catch {
+  } catch (err) {
+    console.warn('bsToAdString error:', err);
     return '';
   }
 }
