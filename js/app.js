@@ -6,6 +6,7 @@ import { initUtilitiesModule, renderUtilities } from './utilities.js';
 import { initFinanceModule, renderFinance } from './finance.js';
 import { initReportsModule, renderReports } from './reports.js';
 import { exportEncryptedBackup, restoreEncryptedBackup } from './backup.js';
+import { getTodayBSPretty, getTodayADNepal, adToBsPretty, adToBsString, bsToAdString } from './bsdate.js';
 
 const themeBtn = document.getElementById('theme-toggle');
 const dbStatusBadge = document.getElementById('db-status');
@@ -14,6 +15,7 @@ const backupStatus = document.getElementById('backup-status');
 const updateBtn = document.getElementById('check-update-btn');
 const openOpsBtn = document.getElementById('open-ops-btn');
 const openReportsBtn = document.getElementById('open-reports-btn');
+const todayBsEl = document.getElementById('today-bs-date');
 
 const statBuildings = document.getElementById('stat-buildings');
 const statShops = document.getElementById('stat-shops');
@@ -39,6 +41,30 @@ const restoreFeedback = document.getElementById('restore-feedback');
 // Audit Log UI
 const auditLogList = document.getElementById('audit-log-list');
 const refreshAuditBtn = document.getElementById('refresh-audit-btn');
+
+// BS <-> AD Converter UI
+const convAdInput = document.getElementById('conv-ad-input');
+const convBsInput = document.getElementById('conv-bs-input');
+const convAdToBsBtn = document.getElementById('conv-ad-to-bs');
+const convBsToAdBtn = document.getElementById('conv-bs-to-ad');
+const convResult = document.getElementById('conv-result');
+
+if (convAdInput) convAdInput.value = getTodayADNepal();
+if (convAdToBsBtn) {
+  convAdToBsBtn.addEventListener('click', () => {
+    const pretty = adToBsPretty(convAdInput.value);
+    const shortBs = adToBsString(convAdInput.value);
+    if (shortBs) convBsInput.value = shortBs;
+    convResult.textContent = pretty ? `BS: ${pretty}` : 'Invalid AD date or out of range (1975–2099 BS).';
+  });
+}
+if (convBsToAdBtn) {
+  convBsToAdBtn.addEventListener('click', () => {
+    const ad = bsToAdString(convBsInput.value.trim());
+    if (ad) convAdInput.value = ad;
+    convResult.textContent = ad ? `AD: ${ad}` : 'Invalid BS date format. Use YYYY-MM-DD.';
+  });
+}
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -110,12 +136,8 @@ document.querySelectorAll('.nav-btn').forEach((btn) => {
   btn.addEventListener('click', () => switchView(btn.dataset.view));
 });
 
-if (openOpsBtn) {
-  openOpsBtn.addEventListener('click', () => switchView('finance'));
-}
-if (openReportsBtn) {
-  openReportsBtn.addEventListener('click', () => switchView('reports'));
-}
+if (openOpsBtn) openOpsBtn.addEventListener('click', () => switchView('finance'));
+if (openReportsBtn) openReportsBtn.addEventListener('click', () => switchView('reports'));
 
 if (exportBtn) {
   exportBtn.addEventListener('click', async () => {
@@ -173,6 +195,11 @@ if (updateBtn) {
 }
 
 async function refreshDashboard() {
+  if (todayBsEl) {
+    const pretty = getTodayBSPretty();
+    if (pretty) todayBsEl.textContent = `Today: ${pretty}`;
+  }
+
   const [buildings, shops, allTx, expenses] = await Promise.all([
     db.buildings.where('is_active').equals(1).count(),
     db.shops.count(),
