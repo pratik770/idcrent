@@ -51,6 +51,16 @@ export function generateId() {
   });
 }
 
+// Atomic receipt number generator (prevents duplicate IDC-XXXX numbers)
+export async function getNextReceiptNumber() {
+  return db.transaction('rw', db.app_settings, async () => {
+    const setting = await db.app_settings.get('receipt_seq');
+    const next = setting ? Number(setting.value) + 1 : 1001;
+    await db.app_settings.put({ key: 'receipt_seq', value: next });
+    return `IDC-${next}`;
+  });
+}
+
 export function nprToPaisa(nprInput) {
   const cleaned = String(nprInput ?? '0').replace(/,/g, '').trim();
   const num = Number(cleaned);
