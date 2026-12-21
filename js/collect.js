@@ -1,4 +1,4 @@
-// js/collect.js — Period-Based rent_periods, Duplicate Prevention & FIFO Allocation (v31)
+// js/collect.js — Period-Based rent_periods, Full Reversals, FIFO & Deposit Ledger (v32)
 import { db, generateId, getNextReceiptNumber, nprToPaisa, formatNPR } from './db.js';
 import { getTodayADNepal, adToBsString } from './bsdate.js';
 
@@ -12,6 +12,18 @@ const BS_MONTHS = [
   'Baisakh', 'Jestha', 'Ashadh', 'Shrawan', 'Bhadra', 'Ashwin',
   'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra'
 ];
+
+const REVERSIBLE_TYPES = new Set([
+  'rent_payment',
+  'rent_charge',
+  'electricity_charge',
+  'electricity_payment',
+  'water_charge',
+  'water_payment',
+  'deposit_received',
+  'deposit_deduction',
+  'deposit_refund'
+]);
 
 function nowISO() {
   return new Date().toISOString();
@@ -54,7 +66,7 @@ async function logAudit(entity_type, entity_id, action, summary) {
   });
 }
 
-// Compute live balance from immutable transactions ledger (integer paisa)
+// Compute live rent balance from immutable transactions ledger (integer paisa)
 function computeBalance(txList) {
   let charged = 0;
   let paid = 0;
@@ -79,13 +91,34 @@ function computeBalance(txList) {
   };
 }
 
-// FIFO reconciliation: net rent payments clear opening balance first, then oldest rent_periods
+// Compute security deposit balance separately from rent
+function computeDepositBalance(txList) {
+  let received = 0;
+  let deducted = 0;
+  let refunded = 0;
+  for (const tx of txList) {
+    if (tx.status === 'reversed') continue;
+    const amt = Number(tx.amount_paisa || 0);
+    if (tx.tx_type === 'deposit_received') received += amt;
+    else if (tx.tx_type === 'deposit_deduction') deducted += amt;
+    else if (tx.tx_type === 'deposit_refund') refunded += amt;
+  }
+  return {
+    received,
+    deducted,
+    refunded,
+    held: received - deducted - refunded
+  };
+}
+
+// FIFO reconciliation: net rent payments clear opening balance first, then oldest active rent_periods
 async function reconcileAgreementPeriods(agreementId) {
-  const [periods, txList] = await Promise.all([
+  const [allPeriods, txList] = await Promise.all([
     db.rent_periods.where('agreement_id').equals(agreementId).toArray(),
     db.transactions.where('agreement_id').equals(agreementId).toArray()
   ]);
 
+  const periods = allPeriods.filter((p) => p.status !== 'reversed');
   if (periods.length === 0) return;
 
   const { opening, paid } = computeBalance(txList);
@@ -116,7 +149,7 @@ async function reconcileAgreementPeriods(agreementId) {
   }
 }
 
-// Create a single rent period + linked rent_charge atomically, preventing duplicate period labels
+// Create a single rent period + linked rent_charge atomically, preventing duplicate active labels
 async function createRentPeriodCharge(agreement, rawLabel, dueDateAd) {
   const cleanLabel = String(rawLabel ?? '').trim().replace(/\s+/g, ' ');
   if (!cleanLabel) throw new Error('Period label is required.');
@@ -128,7 +161,9 @@ async function createRentPeriodCharge(agreement, rawLabel, dueDateAd) {
       db.transactions.where('agreement_id').equals(agreement.id).toArray()
     ]);
 
-    const dupPeriod = existingPeriods.some((p) => normalizeLabel(p.period_label) === targetKey);
+    const dupPeriod = existingPeriods.some(
+      (p) => p.status !== 'reversed' && normalizeLabel(p.period_label) === targetKey
+    );
     const dupLegacyCharge = existingTx.some(
       (tx) =>
         tx.status !== 'reversed' &&
@@ -281,28 +316,35 @@ export function initCollectModule(container, refreshCallback) {
     if (revBtn) {
       const txId = revBtn.dataset.reverseTx;
       const tx = await db.transactions.get(txId);
-      if (!tx || tx.status === 'reversed') return;
-      const reason = prompt('Reason for reversing this transaction:');
-      if (!reason) return;
+      if (!tx || tx.status === 'reversed' || !REVERSIBLE_TYPES.has(tx.tx_type)) return;
+      const reason = prompt(`Reason for reversing ${tx.tx_type.replace(/_/g, ' ')} (${formatNPR(tx.amount_paisa)}):`);
+      if (!reason || !reason.trim()) return;
+
       const revId = generateId();
-      await db.transaction('rw', db.transactions, db.audit_logs, async () => {
+      await db.transaction('rw', db.transactions, db.rent_periods, db.audit_logs, async () => {
         await db.transactions.update(txId, { status: 'reversed' });
+
+        if (tx.tx_type === 'rent_charge' && tx.rent_period_id) {
+          await db.rent_periods.update(tx.rent_period_id, { status: 'reversed', amount_paid_paisa: 0 });
+        }
+
         await db.transactions.add({
           id: revId,
           agreement_id: tx.agreement_id,
           shop_id: tx.shop_id,
           tenant_id: tx.tenant_id,
           tx_type: 'reversal',
-          amount_paisa: tx.tx_type === 'rent_payment' ? -tx.amount_paisa : 0,
+          amount_paisa: -Number(tx.amount_paisa || 0),
           tx_date_ad: getTodayADNepal(),
           payment_method: tx.payment_method,
-          notes: `Reversal of ${tx.receipt_no || tx.id}: ${reason.trim()}`,
+          notes: `Reversal of ${tx.tx_type} (${tx.receipt_no || tx.period_label || tx.id}): ${reason.trim()}`,
           status: 'completed',
           reversal_of_id: txId,
           created_at: nowISO()
         });
-        await logAudit('transaction', revId, 'reverse', `Reversed tx ${txId}: ${reason.trim()}`);
+        await logAudit('transaction', revId, 'reverse', `Reversed ${tx.tx_type} (${formatNPR(tx.amount_paisa)}): ${reason.trim()}`);
       });
+
       if (tx.agreement_id) {
         await reconcileAgreementPeriods(tx.agreement_id);
       }
@@ -368,6 +410,37 @@ export function initCollectModule(container, refreshCallback) {
         lastReceiptTxId = txId;
         await renderCollect(container);
         onDataChanged();
+      } else if (type === 'deposit') {
+        const ag = await db.agreements.get(selectedAgreementId);
+        if (!ag) return;
+        const amountPaisa = nprToPaisa(data.amount_npr);
+        if (amountPaisa <= 0) {
+          alert('Enter a deposit amount greater than 0.');
+          return;
+        }
+
+        const needsReceipt = data.dep_type !== 'deposit_deduction';
+        const receiptNo = needsReceipt ? await getNextReceiptNumber() : '';
+        const txId = generateId();
+        await db.transactions.add({
+          id: txId,
+          agreement_id: ag.id,
+          shop_id: ag.shop_id,
+          tenant_id: ag.tenant_id,
+          tx_type: data.dep_type,
+          amount_paisa: amountPaisa,
+          tx_date_ad: data.tx_date_ad,
+          payment_method: data.payment_method,
+          receipt_no: receiptNo,
+          notes: data.notes.trim() || data.dep_type.replace(/_/g, ' '),
+          status: 'completed',
+          reversal_of_id: null,
+          created_at: nowISO()
+        });
+
+        await logAudit('transaction', txId, data.dep_type, `${data.dep_type.replace(/_/g, ' ')}: ${formatNPR(amountPaisa)}${receiptNo ? ` (${receiptNo})` : ''}`);
+        await renderCollect(container);
+        onDataChanged();
       } else if (type === 'zero-visit') {
         const ag = await db.agreements.get(selectedAgreementId);
         if (!ag) return;
@@ -415,11 +488,12 @@ export async function renderCollect(container) {
       bodyHtml = `
         <section class="card">
           <h2>Transaction Ledger (${sorted.length})</h2>
-          <p class="muted" style="margin-bottom:8px;">Immutable log. Corrections use reversals rather than deleting records.</p>
+          <p class="muted" style="margin-bottom:8px;">Immutable log. Rent, utility, and deposit entries can be reversed with a counter-entry.</p>
           <div class="list">
             ${sorted.length === 0 ? '<p class="muted">No transactions recorded yet.</p>' : sorted.map((tx) => {
               const s = shopMap[tx.shop_id];
               const t = tenantMap[tx.tenant_id];
+              const canReverse = tx.status !== 'reversed' && REVERSIBLE_TYPES.has(tx.tx_type);
               return `
               <div class="list-item">
                 <div>
@@ -435,7 +509,7 @@ export async function renderCollect(container) {
                   <div class="list-item-title">${formatNPR(tx.amount_paisa)}</div>
                   ${tx.status === 'reversed'
                     ? '<span class="badge badge-warn">Reversed</span>'
-                    : (tx.tx_type === 'rent_payment'
+                    : (canReverse
                         ? `<button class="btn btn-sm btn-danger" data-reverse-tx="${tx.id}" style="margin-top:4px;">Reverse</button>`
                         : `<span class="badge badge-ok">${escapeHtml(tx.status)}</span>`)}
                 </div>
@@ -453,6 +527,7 @@ export async function renderCollect(container) {
         .filter((p) => p.agreement_id === ag.id)
         .sort((a, b) => (b.due_date_ad || '').localeCompare(a.due_date_ad || '') || (b.created_at || '').localeCompare(a.created_at || ''));
       const bal = computeBalance(txList);
+      const dep = computeDepositBalance(txList);
 
       let receiptHtml = '';
       if (lastReceiptTxId) {
@@ -492,6 +567,14 @@ export async function renderCollect(container) {
             <div class="stat-box">
               <div class="stat-label">Outstanding Balance</div>
               <div class="stat-value" style="font-size:1.05rem; color: ${bal.outstanding > 0 ? 'var(--warning)' : 'var(--success)'};">${formatNPR(bal.outstanding)}</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Deposit Held (Ledger)</div>
+              <div class="stat-value" style="font-size:1.05rem;">${formatNPR(dep.held)}</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Deposit Agreed</div>
+              <div class="stat-value" style="font-size:1.05rem;">${formatNPR(ag.security_deposit_paisa || 0)}</div>
             </div>
           </div>
         </section>
@@ -544,6 +627,41 @@ export async function renderCollect(container) {
         </section>
 
         <section class="card">
+          <h2>Security Deposit Ledger</h2>
+          <p class="muted" style="margin-bottom:6px;">Tracked separately from rent. Received: ${formatNPR(dep.received)} · Deducted: ${formatNPR(dep.deducted)} · Refunded: ${formatNPR(dep.refunded)}</p>
+          <form class="form-stack" data-cform="deposit">
+            <label class="field">Entry Type
+              <select name="dep_type">
+                <option value="deposit_received">Deposit Received</option>
+                <option value="deposit_deduction">Deposit Deduction (Damage / Dues)</option>
+                <option value="deposit_refund">Deposit Refund</option>
+              </select>
+            </label>
+            <label class="field">Amount (NPR) *
+              <input name="amount_npr" type="number" step="0.01" placeholder="50000" required />
+            </label>
+            <label class="field">Method
+              <select name="payment_method">
+                <option value="cash">Cash</option>
+                <option value="bank_transfer">Bank Transfer</option>
+                <option value="bank_qr">Bank QR</option>
+                <option value="esewa">eSewa</option>
+                <option value="khalti">Khalti</option>
+                <option value="cheque">Cheque</option>
+                <option value="adjustment">Adjustment</option>
+              </select>
+            </label>
+            <label class="field">Date (AD) *
+              <input name="tx_date_ad" type="date" value="${getTodayADNepal()}" required />
+            </label>
+            <label class="field">Notes (Optional)
+              <input name="notes" placeholder="e.g., Initial deposit / Move-out refund" />
+            </label>
+            <button type="submit" class="btn">Save Deposit Entry</button>
+          </form>
+        </section>
+
+        <section class="card">
           <h2>Zero-Payment Visit (No Cash Collected)</h2>
           <form class="form-stack" data-cform="zero-visit">
             <label class="field">Remarks *
@@ -577,7 +695,7 @@ export async function renderCollect(container) {
               const s = shopMap[a.shop_id];
               const t = tenantMap[a.tenant_id];
               const bal = computeBalance(allTx.filter((x) => x.agreement_id === a.id));
-              const openPeriods = allPeriods.filter((p) => p.agreement_id === a.id && p.status !== 'paid').length;
+              const openPeriods = allPeriods.filter((p) => p.agreement_id === a.id && p.status !== 'paid' && p.status !== 'reversed').length;
               return `
               <div class="list-item" style="cursor:pointer;" data-open-agreement="${a.id}">
                 <div>
