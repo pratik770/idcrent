@@ -1,8 +1,15 @@
-// js/reports.js — Reports & CSV/Excel Exports (P0 Hardened)
+// js/reports.js — BS Month, Shrawan–Ashadh Fiscal Year Filters & CSV Exports (P1 Complete)
 import { db, formatNPR } from './db.js';
-import { getTodayADNepal } from './bsdate.js';
+import { getTodayADNepal, adToBsString } from './bsdate.js';
 
 let activeSubTab = 'summary';
+let filterMode = 'all'; // 'all' | 'fy' | 'month'
+let filterValue = '';
+
+const BS_MONTHS = [
+  'Baisakh', 'Jestha', 'Ashadh', 'Shrawan', 'Bhadra', 'Ashwin',
+  'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra'
+];
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -40,6 +47,38 @@ function paisaToDecimal(paisa) {
   return (Number(paisa || 0) / 100).toFixed(2);
 }
 
+// Convert AD YYYY-MM-DD to BS metadata { bs, year, month, monthKey, monthLabel, fy }
+function getBsMeta(adDate) {
+  if (!adDate) return null;
+  const bs = adToBsString(adDate);
+  if (!bs) return null;
+  const [year, month] = bs.split('-').map(Number);
+  if (!year || !month || month < 1 || month > 12) return null;
+
+  // Nepal Fiscal Year: Shrawan (4) to Ashadh (3) of next BS year
+  const fyStart = month >= 4 ? year : year - 1;
+  const fyEndShort = String(fyStart + 1).slice(-2);
+  const fy = `${fyStart}/${fyEndShort}`;
+  const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+  const monthLabel = `${BS_MONTHS[month - 1]} ${year}`;
+  return { bs, year, month, monthKey, monthLabel, fy };
+}
+
+function matchesFilter(adDate, mode, value) {
+  if (mode === 'all' || !value) return true;
+  const meta = getBsMeta(adDate);
+  if (!meta) return false;
+  if (mode === 'fy') return meta.fy === value;
+  if (mode === 'month') return meta.monthKey === value;
+  return true;
+}
+
+function getFilterTag() {
+  if (filterMode === 'fy' && filterValue) return `FY${filterValue.replace('/', '-')}`;
+  if (filterMode === 'month' && filterValue) return `BS-${filterValue}`;
+  return getTodayADNepal();
+}
+
 function computeRentBalance(txList) {
   let charged = 0;
   let paid = 0;
@@ -65,6 +104,49 @@ function computeUtilBalance(txList, type) {
   return { charged, paid, outstanding: charged - paid };
 }
 
+function computeDepositBalance(txList) {
+  let received = 0;
+  let deducted = 0;
+  let refunded = 0;
+  for (const tx of txList) {
+    if (tx.status === 'reversed') continue;
+    const amt = Number(tx.amount_paisa || 0);
+    if (tx.tx_type === 'deposit_received') received += amt;
+    else if (tx.tx_type === 'deposit_deduction') deducted += amt;
+    else if (tx.tx_type === 'deposit_refund') refunded += amt;
+  }
+  return { received, deducted, refunded, held: received - deducted - refunded };
+}
+
+function collectFilterOptions(allTx, expenses, dists) {
+  const todayMeta = getBsMeta(getTodayADNepal());
+  const fySet = new Set();
+  const monthMap = new Map();
+
+  if (todayMeta) {
+    fySet.add(todayMeta.fy);
+    monthMap.set(todayMeta.monthKey, todayMeta.monthLabel);
+  }
+
+  const addDate = (d) => {
+    const m = getBsMeta(d);
+    if (!m) return;
+    fySet.add(m.fy);
+    monthMap.set(m.monthKey, m.monthLabel);
+  };
+
+  allTx.forEach((tx) => addDate(tx.tx_date_ad));
+  expenses.forEach((ex) => addDate(ex.expense_date_ad));
+  dists.forEach((d) => addDate(d.dist_date_ad));
+
+  const fyList = Array.from(fySet).sort((a, b) => b.localeCompare(a));
+  const monthList = Array.from(monthMap.entries())
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([key, label]) => ({ key, label }));
+
+  return { fyList, monthList, todayMeta };
+}
+
 export function initReportsModule(container) {
   container.addEventListener('click', async (e) => {
     const tabBtn = e.target.closest('[data-rep-subtab]');
@@ -80,11 +162,25 @@ export function initReportsModule(container) {
     }
   });
 
+  container.addEventListener('change', async (e) => {
+    if (e.target.id === 'rep-filter-mode') {
+      filterMode = e.target.value;
+      const todayMeta = getBsMeta(getTodayADNepal());
+      if (filterMode === 'fy') filterValue = todayMeta ? todayMeta.fy : '';
+      else if (filterMode === 'month') filterValue = todayMeta ? todayMeta.monthKey : '';
+      else filterValue = '';
+      await renderReports(container);
+    } else if (e.target.id === 'rep-filter-value') {
+      filterValue = e.target.value;
+      await renderReports(container);
+    }
+  });
+
   return renderReports(container);
 }
 
 async function handleExport(type) {
-  const dateTag = getTodayADNepal();
+  const tag = getFilterTag();
   const [buildings, shops, tenants, owners, agreements, allTx, expenses, dists] = await Promise.all([
     db.buildings.toArray(),
     db.shops.toArray(),
@@ -95,6 +191,10 @@ async function handleExport(type) {
     db.expenses.toArray(),
     db.owner_distributions.toArray()
   ]);
+
+  const fTx = allTx.filter((tx) => matchesFilter(tx.tx_date_ad, filterMode, filterValue));
+  const fExpenses = expenses.filter((ex) => matchesFilter(ex.expense_date_ad, filterMode, filterValue));
+  const fDists = dists.filter((d) => matchesFilter(d.dist_date_ad, filterMode, filterValue));
 
   const bldMap = Object.fromEntries(buildings.map((b) => [b.id, b.name]));
   const shopMap = Object.fromEntries(shops.map((s) => [s.id, s]));
@@ -107,9 +207,10 @@ async function handleExport(type) {
       .map((a) => {
         const s = shopMap[a.shop_id];
         const t = tenantMap[a.tenant_id];
-        const rBal = computeRentBalance(allTx.filter((x) => x.agreement_id === a.id));
-        const eBal = computeUtilBalance(allTx.filter((x) => x.shop_id === a.shop_id), 'electricity');
-        const wBal = computeUtilBalance(allTx.filter((x) => x.shop_id === a.shop_id), 'water');
+        const rBal = computeRentBalance(fTx.filter((x) => x.agreement_id === a.id));
+        const eBal = computeUtilBalance(fTx.filter((x) => x.shop_id === a.shop_id), 'electricity');
+        const wBal = computeUtilBalance(fTx.filter((x) => x.shop_id === a.shop_id), 'water');
+        const dBal = computeDepositBalance(allTx.filter((x) => x.agreement_id === a.id));
         return [
           bldMap[s?.building_id] || '',
           s?.display_code || '',
@@ -120,17 +221,19 @@ async function handleExport(type) {
           paisaToDecimal(rBal.paid),
           paisaToDecimal(rBal.outstanding),
           paisaToDecimal(eBal.outstanding),
-          paisaToDecimal(wBal.outstanding)
+          paisaToDecimal(wBal.outstanding),
+          paisaToDecimal(dBal.held)
         ];
       });
     downloadCSV(
-      `idcrent-outstanding-${dateTag}.csv`,
-      ['Building', 'Shop', 'Tenant', 'Phone', 'Monthly Rent (NPR)', 'Rent Charged', 'Rent Paid', 'Rent Due', 'Electricity Due', 'Water Due'],
+      `idcrent-outstanding-${tag}.csv`,
+      ['Building', 'Shop', 'Tenant', 'Phone', 'Monthly Rent (NPR)', 'Rent Charged', 'Rent Paid', 'Rent Due', 'Electricity Due', 'Water Due', 'Deposit Held'],
       rows
     );
   } else if (type === 'transactions') {
-    const rows = allTx.map((tx) => [
+    const rows = fTx.map((tx) => [
       tx.tx_date_ad || '',
+      adToBsString(tx.tx_date_ad) || '',
       tx.receipt_no || '',
       tx.tx_type || '',
       shopMap[tx.shop_id]?.display_code || '',
@@ -141,13 +244,14 @@ async function handleExport(type) {
       tx.notes || ''
     ]);
     downloadCSV(
-      `idcrent-transactions-${dateTag}.csv`,
-      ['Date (AD)', 'Receipt No', 'Type', 'Shop', 'Tenant', 'Amount (NPR)', 'Method', 'Status', 'Notes'],
+      `idcrent-transactions-${tag}.csv`,
+      ['Date (AD)', 'Date (BS)', 'Receipt No', 'Type', 'Shop', 'Tenant', 'Amount (NPR)', 'Method', 'Status', 'Notes'],
       rows
     );
   } else if (type === 'expenses') {
-    const rows = expenses.map((ex) => [
+    const rows = fExpenses.map((ex) => [
       ex.expense_date_ad || '',
+      adToBsString(ex.expense_date_ad) || '',
       ex.category || '',
       bldMap[ex.building_id] || 'General',
       ex.description || '',
@@ -156,13 +260,14 @@ async function handleExport(type) {
       ex.notes || ''
     ]);
     downloadCSV(
-      `idcrent-expenses-${dateTag}.csv`,
-      ['Date (AD)', 'Category', 'Building', 'Description', 'Amount (NPR)', 'Status', 'Notes'],
+      `idcrent-expenses-${tag}.csv`,
+      ['Date (AD)', 'Date (BS)', 'Category', 'Building', 'Description', 'Amount (NPR)', 'Status', 'Notes'],
       rows
     );
   } else if (type === 'payouts') {
-    const rows = dists.map((d) => [
+    const rows = fDists.map((d) => [
       d.dist_date_ad || '',
+      adToBsString(d.dist_date_ad) || '',
       ownMap[d.owner_id] || '',
       bldMap[d.building_id] || 'General',
       d.dist_type || '',
@@ -170,8 +275,8 @@ async function handleExport(type) {
       d.notes || ''
     ]);
     downloadCSV(
-      `idcrent-owner-payouts-${dateTag}.csv`,
-      ['Date (AD)', 'Owner', 'Building', 'Type', 'Amount (NPR)', 'Notes'],
+      `idcrent-owner-payouts-${tag}.csv`,
+      ['Date (AD)', 'Date (BS)', 'Owner', 'Building', 'Type', 'Amount (NPR)', 'Notes'],
       rows
     );
   }
@@ -189,21 +294,59 @@ export async function renderReports(container) {
       db.owner_distributions.toArray()
     ]);
 
+    const { fyList, monthList } = collectFilterOptions(allTx, expenses, dists);
+    if (filterMode === 'fy' && !filterValue && fyList.length > 0) filterValue = fyList[0];
+    if (filterMode === 'month' && !filterValue && monthList.length > 0) filterValue = monthList[0].key;
+
+    const fTx = allTx.filter((tx) => matchesFilter(tx.tx_date_ad, filterMode, filterValue));
+    const fExpenses = expenses.filter((ex) => matchesFilter(ex.expense_date_ad, filterMode, filterValue));
+    const fDists = dists.filter((d) => matchesFilter(d.dist_date_ad, filterMode, filterValue));
+
     const bldMap = Object.fromEntries(buildings.map((b) => [b.id, b.name]));
     const shopMap = Object.fromEntries(shops.map((s) => [s.id, s]));
     const tenantMap = Object.fromEntries(tenants.map((t) => [t.id, t]));
 
     const activeAgreements = agreements.filter((a) => a.status === 'active');
-    const rentTotals = computeRentBalance(allTx);
-    const elecTotals = computeUtilBalance(allTx, 'electricity');
-    const waterTotals = computeUtilBalance(allTx, 'water');
+    const rentTotals = computeRentBalance(fTx);
+    const elecTotals = computeUtilBalance(fTx, 'electricity');
+    const waterTotals = computeUtilBalance(fTx, 'water');
+    const depositTotals = computeDepositBalance(allTx);
 
-    const paidExpenses = expenses.filter((e) => e.status === 'paid').reduce((s, e) => s + Number(e.amount_paisa || 0), 0);
-    const pendingExpenses = expenses.filter((e) => e.status !== 'paid').reduce((s, e) => s + Number(e.amount_paisa || 0), 0);
-    const totalPayouts = dists.filter((d) => d.dist_type === 'payout').reduce((s, d) => s + Number(d.amount_paisa || 0), 0);
+    const paidExpenses = fExpenses.filter((e) => e.status === 'paid').reduce((s, e) => s + Number(e.amount_paisa || 0), 0);
+    const pendingExpenses = fExpenses.filter((e) => e.status !== 'paid').reduce((s, e) => s + Number(e.amount_paisa || 0), 0);
+    const totalPayouts = fDists.filter((d) => d.dist_type === 'payout').reduce((s, d) => s + Number(d.amount_paisa || 0), 0);
 
     const occupiedCount = shops.filter((s) => s.status === 'occupied').length;
     const occupancyPct = shops.length > 0 ? Math.round((occupiedCount / shops.length) * 100) : 0;
+
+    const periodLabel = filterMode === 'fy'
+      ? `Fiscal Year ${filterValue} (Shrawan–Ashadh)`
+      : (filterMode === 'month'
+          ? (monthList.find((m) => m.key === filterValue)?.label || filterValue)
+          : 'All Time');
+
+    const filterHtml = `
+      <section class="card" style="padding:12px 14px;">
+        <div class="row" style="gap:8px;">
+          <select id="rep-filter-mode" style="flex:1 1 130px;">
+            <option value="all" ${filterMode === 'all' ? 'selected' : ''}>All Time</option>
+            <option value="fy" ${filterMode === 'fy' ? 'selected' : ''}>Fiscal Year (BS)</option>
+            <option value="month" ${filterMode === 'month' ? 'selected' : ''}>BS Month</option>
+          </select>
+          ${filterMode === 'fy' ? `
+            <select id="rep-filter-value" style="flex:1 1 140px;">
+              ${fyList.map((fy) => `<option value="${fy}" ${filterValue === fy ? 'selected' : ''}>FY ${fy}</option>`).join('')}
+            </select>
+          ` : ''}
+          ${filterMode === 'month' ? `
+            <select id="rep-filter-value" style="flex:1 1 140px;">
+              ${monthList.map((m) => `<option value="${m.key}" ${filterValue === m.key ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}
+            </select>
+          ` : ''}
+        </div>
+        <p class="muted" style="margin-top:6px;">Showing: <strong>${escapeHtml(periodLabel)}</strong></p>
+      </section>
+    `;
 
     const tabs = [
       { id: 'summary', label: 'Summary' },
@@ -219,7 +362,7 @@ export async function renderReports(container) {
           <h2>Portfolio Summary</h2>
           <div class="stat-grid">
             <div class="stat-box">
-              <div class="stat-label">Occupancy</div>
+              <div class="stat-label">Occupancy (Live)</div>
               <div class="stat-value">${occupancyPct}%</div>
               <div class="list-item-sub">${occupiedCount}/${shops.length} shops</div>
             </div>
@@ -244,20 +387,25 @@ export async function renderReports(container) {
               <div class="stat-label">Owner Payouts</div>
               <div class="stat-value" style="font-size:1rem;">${formatNPR(totalPayouts)}</div>
             </div>
+            <div class="stat-box">
+              <div class="stat-label">Deposits Held (All-Time)</div>
+              <div class="stat-value" style="font-size:1rem;">${formatNPR(depositTotals.held)}</div>
+              <div class="list-item-sub">Separate from rent</div>
+            </div>
           </div>
         </section>
       `;
     } else if (activeSubTab === 'outstanding') {
       bodyHtml = `
         <section class="card">
-          <h2>Shop-Wise Outstanding Balances</h2>
+          <h2>Shop-Wise Balances (${escapeHtml(periodLabel)})</h2>
           <div class="list">
             ${activeAgreements.length === 0 ? '<p class="muted">No active agreements yet.</p>' : activeAgreements.map((a) => {
               const s = shopMap[a.shop_id];
               const t = tenantMap[a.tenant_id];
-              const rBal = computeRentBalance(allTx.filter((x) => x.agreement_id === a.id));
-              const eBal = computeUtilBalance(allTx.filter((x) => x.shop_id === a.shop_id), 'electricity');
-              const wBal = computeUtilBalance(allTx.filter((x) => x.shop_id === a.shop_id), 'water');
+              const rBal = computeRentBalance(fTx.filter((x) => x.agreement_id === a.id));
+              const eBal = computeUtilBalance(fTx.filter((x) => x.shop_id === a.shop_id), 'electricity');
+              const wBal = computeUtilBalance(fTx.filter((x) => x.shop_id === a.shop_id), 'water');
               return `
               <div class="list-item">
                 <div>
@@ -278,11 +426,11 @@ export async function renderReports(container) {
         <section class="card">
           <h2>Export to CSV / Excel / Numbers</h2>
           <p class="muted" style="margin-bottom:10px;">
-            Files download locally to your iPhone Files app. Zero data is uploaded to any server.
+            Exports respect the active filter: <strong>${escapeHtml(periodLabel)}</strong>.
           </p>
           <div class="form-stack">
             <button class="btn btn-primary" data-export-csv="outstanding">Export Outstanding Balances (.csv)</button>
-            <button class="btn btn-primary" data-export-csv="transactions">Export Full Transaction Ledger (.csv)</button>
+            <button class="btn btn-primary" data-export-csv="transactions">Export Transaction Ledger (.csv)</button>
             <button class="btn btn-primary" data-export-csv="expenses">Export Expense Register (.csv)</button>
             <button class="btn btn-primary" data-export-csv="payouts">Export Owner Payouts (.csv)</button>
           </div>
@@ -291,6 +439,7 @@ export async function renderReports(container) {
     }
 
     container.innerHTML = `
+      ${filterHtml}
       <div class="pill-tabs">
         ${tabs.map((t) => `<button class="pill-tab ${activeSubTab === t.id ? 'active' : ''}" data-rep-subtab="${t.id}">${t.label}</button>`).join('')}
       </div>
