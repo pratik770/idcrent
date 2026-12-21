@@ -1,4 +1,4 @@
-const CACHE_NAME = 'idcrent-shell-v14';
+const CACHE_NAME = 'idcrent-shell-v15';
 const ASSETS = [
   './',
   './index.html',
