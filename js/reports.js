@@ -1,5 +1,6 @@
-// js/reports.js — Phase 7 Step 1: Reports & CSV/Excel Exports
+// js/reports.js — Reports & CSV/Excel Exports (P0 Hardened)
 import { db, formatNPR } from './db.js';
+import { getTodayADNepal } from './bsdate.js';
 
 let activeSubTab = 'summary';
 
@@ -49,7 +50,6 @@ function computeRentBalance(txList) {
     } else if (tx.tx_type === 'rent_payment') {
       paid += Number(tx.amount_paisa || 0);
     }
-    // Skip 'reversal' entries here because the original payment is already marked 'reversed'
   }
   return { charged, paid, outstanding: charged - paid };
 }
@@ -84,7 +84,7 @@ export function initReportsModule(container) {
 }
 
 async function handleExport(type) {
-  const dateTag = new Date().toISOString().slice(0, 10);
+  const dateTag = getTodayADNepal();
   const [buildings, shops, tenants, owners, agreements, allTx, expenses, dists] = await Promise.all([
     db.buildings.toArray(),
     db.shops.toArray(),
