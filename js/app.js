@@ -86,6 +86,35 @@ themeBtn.addEventListener('click', async () => {
   await db.app_settings.put({ key: 'theme', value: next });
 });
 
+async function updateVersionBadge() {
+  const verEl = document.getElementById('app-version-info');
+  if (!verEl) return;
+
+  // Read ?v=XX from the loaded styles.css link
+  const cssLink = document.querySelector('link[href*="styles.css"]');
+  let cssVer = 'unversioned';
+  if (cssLink) {
+    try {
+      const url = new URL(cssLink.href);
+      cssVer = url.searchParams.get('v') || 'unversioned';
+    } catch (_) {
+      cssVer = 'unknown';
+    }
+  }
+
+  // Also check active Cache Storage name (e.g., idcrent-shell-v23)
+  let swCache = 'none';
+  if ('caches' in window) {
+    try {
+      const keys = await caches.keys();
+      const match = keys.find((k) => k.startsWith('idcrent-shell-'));
+      if (match) swCache = match.replace('idcrent-shell-', '');
+    } catch (_) {}
+  }
+
+  verEl.textContent = `CSS Version: v${cssVer} · Cache: ${swCache}`;
+}
+
 async function renderAuditLogs() {
   if (!auditLogList) return;
   try {
@@ -128,7 +157,10 @@ async function switchView(target) {
   if (target === 'utilities') await renderUtilities(utilitiesView);
   if (target === 'finance') await renderFinance(financeView);
   if (target === 'reports') await renderReports(reportsView);
-  if (target === 'system') await renderAuditLogs();
+  if (target === 'system') {
+    await updateVersionBadge();
+    await renderAuditLogs();
+  }
   if (target === 'dashboard') await refreshDashboard();
 }
 
@@ -211,6 +243,8 @@ if (updateBtn) {
 }
 
 async function refreshDashboard() {
+  await updateVersionBadge();
+
   if (todayBsEl) {
     const pretty = getTodayBSPretty();
     if (pretty) todayBsEl.textContent = `Today: ${pretty}`;
@@ -226,7 +260,6 @@ async function refreshDashboard() {
   let rentCollectedPaisa = 0;
   for (const tx of allTx) {
     if (tx.status === 'reversed') continue;
-    // Skip reversal entries because the original payment is already marked 'reversed'
     if (tx.tx_type === 'rent_payment') {
       rentCollectedPaisa += Number(tx.amount_paisa || 0);
     }
