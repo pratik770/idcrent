@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="theme-color" content="#0f172a" />
-  <title>IDCRent — Property Management</title>
+  <meta name="theme-color" content="#1e293b" />
+  <title>IDCRent – Property Management</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./css/styles.css?v=25" />
+  <link rel="stylesheet" href="./css/styles.css?v=26" />
   <script src="https://cdn.jsdelivr.net/npm/dexie@4.0.8/dist/dexie.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 </head>
@@ -27,13 +27,12 @@
       <section class="card">
         <div class="row">
           <h2>Portfolio Overview</h2>
-          <span id="backup-status" class="badge badge-warn">Checking...</span>
+          <span id="backup-status" class="badge badge-warn">No backup yet</span>
         </div>
-        <p id="today-bs-date" class="muted" style="margin-top:4px; font-weight:600;"></p>
+        <p id="today-bs-date" class="muted" style="margin-top:6px;">Today: loading...</p>
         <p class="muted" style="margin-top:6px;">
           All business records are stored locally on this device using IndexedDB. No cloud database is connected.
         </p>
-
         <div class="stat-grid">
           <div class="stat-box">
             <div class="stat-label">Buildings</div>
@@ -45,18 +44,18 @@
           </div>
           <div class="stat-box">
             <div class="stat-label">Rent Collected</div>
-            <div id="stat-collected" class="stat-value" style="font-size:1rem;">NPR 0.00</div>
+            <div id="stat-collected" class="stat-value">NPR 0.00</div>
           </div>
           <div class="stat-box">
             <div class="stat-label">Expenses (Paid)</div>
-            <div id="stat-expenses" class="stat-value" style="font-size:1rem;">NPR 0.00</div>
+            <div id="stat-expenses" class="stat-value">NPR 0.00</div>
           </div>
         </div>
       </section>
 
       <section class="card">
         <div class="row">
-          <h2>Expenses, Contractors & Payouts</h2>
+          <h2>Expenses, Contractors &amp; Payouts</h2>
           <button id="open-ops-btn" class="btn btn-primary btn-sm">Open Ops</button>
         </div>
         <p class="muted" style="margin-top:6px;">
@@ -66,7 +65,7 @@
 
       <section class="card">
         <div class="row">
-          <h2>Reports & CSV Exports</h2>
+          <h2>Reports &amp; CSV Exports</h2>
           <button id="open-reports-btn" class="btn btn-primary btn-sm">Open Reports</button>
         </div>
         <p class="muted" style="margin-top:6px;">
@@ -75,34 +74,25 @@
       </section>
     </div>
 
-    <!-- Properties View -->
+    <!-- Dynamic Module Views -->
     <div id="view-properties" class="view"></div>
-
-    <!-- Tenants View -->
     <div id="view-tenants" class="view"></div>
-
-    <!-- Collect View -->
     <div id="view-collect" class="view"></div>
-
-    <!-- Utilities View -->
     <div id="view-utilities" class="view"></div>
-
-    <!-- Finance / Ops View -->
     <div id="view-finance" class="view"></div>
-
-    <!-- Reports View -->
     <div id="view-reports" class="view"></div>
 
     <!-- System View -->
     <div id="view-system" class="view">
       <section class="card">
-        <h2>Encrypted Backup</h2>
-        <p class="muted" style="margin-bottom:8px;">
-          Save an AES-GCM encrypted snapshot of all local records to your iPhone Files app. Keep a copy off this device.
+        <h2>Export Encrypted Backup</h2>
+        <p class="muted" style="margin-top:4px;">
+          Saves all local records into an AES-GCM encrypted .json file on this device.
         </p>
         <div class="form-stack">
-          <label class="field">Backup Passphrase (remember this!)
-            <input id="backup-passphrase" type="password" placeholder="Enter passphrase (min 4 chars)" />
+          <label class="field">
+            Backup Passphrase
+            <input id="backup-passphrase" type="password" placeholder="Enter a strong passphrase" />
           </label>
           <button id="export-backup-btn" class="btn btn-primary">Export Encrypted Backup</button>
           <p id="backup-feedback" class="muted"></p>
@@ -111,14 +101,16 @@
 
       <section class="card">
         <h2>Restore from Backup</h2>
-        <p class="muted" style="margin-bottom:8px;">
+        <p class="muted" style="margin-top:4px;">
           Restoring replaces current local data with the contents of the backup file.
         </p>
         <div class="form-stack">
-          <label class="field">Select Backup File (.json)
+          <label class="field">
+            Select Backup File (.json)
             <input id="restore-file" type="file" accept=".json,application/json" />
           </label>
-          <label class="field">Backup Passphrase
+          <label class="field">
+            Backup Passphrase
             <input id="restore-passphrase" type="password" placeholder="Passphrase used when exporting" />
           </label>
           <button id="restore-backup-btn" class="btn">Restore Backup</button>
@@ -127,38 +119,38 @@
       </section>
 
       <section class="card">
-        <h2>Device Storage & Offline Status</h2>
-        <p id="storage-info" class="muted" style="margin-bottom:12px;">Checking browser storage...</p>
-        <p id="app-version-info" class="muted" style="margin-bottom:8px;">Version: checking...</p>
+        <h2>Device Storage &amp; Offline Status</h2>
+        <p id="storage-info" class="muted" style="margin-top:6px;">Checking storage...</p>
+        <p id="app-version-info" class="muted" style="margin-top:10px; margin-bottom:10px;">Version: checking...</p>
         <button id="check-update-btn" class="btn btn-primary">Check for App Update</button>
       </section>
-      
+
       <section class="card">
         <h2>BS ↔ AD Date Converter</h2>
         <div class="form-stack">
-          <label class="field">AD Date (Gregorian)
+          <label class="field">
+            AD Date (Gregorian)
             <input id="conv-ad-input" type="date" />
           </label>
-          <button id="conv-ad-to-bs" class="btn btn-primary btn-sm">Convert AD → BS</button>
-          <label class="field">BS Date (YYYY-MM-DD)
+          <button id="conv-ad-to-bs" class="btn btn-primary">Convert AD → BS</button>
+          <label class="field">
+            BS Date (YYYY-MM-DD)
             <input id="conv-bs-input" type="text" placeholder="e.g., 2083-09-06" />
           </label>
-          <button id="conv-bs-to-ad" class="btn btn-sm">Convert BS → AD</button>
-          <p id="conv-result" class="muted" style="font-weight:600;"></p>
+          <button id="conv-bs-to-ad" class="btn">Convert BS → AD</button>
+          <p id="conv-result" class="muted"></p>
         </div>
       </section>
-      
+
       <section class="card">
         <div class="row">
           <h2>Audit Log (Recent 50)</h2>
           <button id="refresh-audit-btn" class="btn btn-sm">Refresh</button>
         </div>
-        <p class="muted" style="margin:6px 0;">
+        <p class="muted" style="margin-top:6px;">
           Every create, payment, reversal, meter reading, and zero-payment visit recorded on this device.
         </p>
-        <div id="audit-log-list" class="list">
-          <p class="muted">Tap Refresh to load logs.</p>
-        </div>
+        <div id="audit-log-list" class="list"></div>
       </section>
     </div>
   </main>
@@ -190,19 +182,6 @@
     </button>
   </nav>
 
-  <!-- Shop QR Modal -->
-  <div id="qr-modal" style="display:none; position:fixed; inset:0; z-index:100; background:rgba(0,0,0,0.65); align-items:center; justify-content:center; padding:16px;">
-    <div class="card" style="width:100%; max-width:340px; text-align:center;">
-      <h2 id="qr-title">Shop QR</h2>
-      <p id="qr-sub" class="muted" style="margin:6px 0 14px;"></p>
-      <div id="qr-canvas" style="display:flex; justify-content:center; background:#fff; padding:16px; border-radius:10px; margin-bottom:14px;"></div>
-      <div class="row" style="justify-content:center;">
-        <button class="btn btn-primary" onclick="window.print()">Print / PDF</button>
-        <button class="btn" onclick="document.getElementById('qr-modal').style.display='none'">Close</button>
-      </div>
-    </div>
-  </div>
-  
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>
