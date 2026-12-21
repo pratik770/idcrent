@@ -188,20 +188,17 @@ if (updateBtn) {
     updateBtn.textContent = 'Clearing cache & updating...';
 
     try {
-      // 1. Delete all Cache Storage entries (app shell files only — IndexedDB is untouched)
       if ('caches' in window) {
         const keys = await caches.keys();
         await Promise.all(keys.map((key) => caches.delete(key)));
       }
 
-      // 2. Unregister all service workers so the next reload fetches fresh files
       if ('serviceWorker' in navigator) {
         const regs = await navigator.serviceWorker.getRegistrations();
         await Promise.all(regs.map((reg) => reg.unregister()));
       }
 
       updateBtn.textContent = 'Reloading fresh version...';
-      // 3. Cache-busting query param forces iOS PWA shell to refetch index.html
       const url = new URL(location.href);
       url.searchParams.set('v', Date.now());
       location.replace(url.toString());
@@ -229,7 +226,8 @@ async function refreshDashboard() {
   let rentCollectedPaisa = 0;
   for (const tx of allTx) {
     if (tx.status === 'reversed') continue;
-    if (tx.tx_type === 'rent_payment' || tx.tx_type === 'reversal') {
+    // Skip reversal entries because the original payment is already marked 'reversed'
+    if (tx.tx_type === 'rent_payment') {
       rentCollectedPaisa += Number(tx.amount_paisa || 0);
     }
   }
