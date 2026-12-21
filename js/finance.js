@@ -1,5 +1,6 @@
-// js/finance.js — Phase 5 Step 1: Expenses, Contractors & Owner Distributions
+// js/finance.js — Expenses, Contractors & Owner Distributions (P0 Hardened)
 import { db, generateId, nprToPaisa, formatNPR } from './db.js';
+import { getTodayADNepal } from './bsdate.js';
 
 let activeSubTab = 'expenses';
 let onDataChanged = () => {};
@@ -55,55 +56,62 @@ export function initFinanceModule(container, refreshCallback) {
     const type = form.dataset.fform;
     if (!type) return;
 
-    const data = Object.fromEntries(new FormData(form).entries());
+    const submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
 
-    if (type === 'expense') {
-      const id = generateId();
-      const amountPaisa = nprToPaisa(data.amount_npr);
-      await db.expenses.add({
-        id,
-        building_id: data.building_id || '',
-        contractor_id: data.contractor_id || '',
-        category: data.category,
-        description: data.description.trim(),
-        amount_paisa: amountPaisa,
-        expense_date_ad: data.expense_date_ad,
-        status: data.status,
-        notes: data.notes.trim(),
-        created_at: nowISO()
-      });
-      await logAudit('expense', id, 'create', `${data.category}: ${formatNPR(amountPaisa)}`);
-    } else if (type === 'contractor') {
-      const id = generateId();
-      await db.contractors.add({
-        id,
-        name: data.name.trim(),
-        specialty: data.specialty.trim(),
-        phone: data.phone.trim(),
-        notes: data.notes.trim(),
-        is_active: 1,
-        created_at: nowISO()
-      });
-      await logAudit('contractor', id, 'create', `Added contractor ${data.name}`);
-    } else if (type === 'distribution') {
-      const id = generateId();
-      const amountPaisa = nprToPaisa(data.amount_npr);
-      await db.owner_distributions.add({
-        id,
-        owner_id: data.owner_id,
-        building_id: data.building_id || '',
-        dist_type: data.dist_type,
-        amount_paisa: amountPaisa,
-        dist_date_ad: data.dist_date_ad,
-        notes: data.notes.trim(),
-        created_at: nowISO()
-      });
-      await logAudit('owner_distribution', id, 'create', `${data.dist_type}: ${formatNPR(amountPaisa)}`);
+    try {
+      const data = Object.fromEntries(new FormData(form).entries());
+
+      if (type === 'expense') {
+        const id = generateId();
+        const amountPaisa = nprToPaisa(data.amount_npr);
+        await db.expenses.add({
+          id,
+          building_id: data.building_id || '',
+          contractor_id: data.contractor_id || '',
+          category: data.category,
+          description: data.description.trim(),
+          amount_paisa: amountPaisa,
+          expense_date_ad: data.expense_date_ad,
+          status: data.status,
+          notes: data.notes.trim(),
+          created_at: nowISO()
+        });
+        await logAudit('expense', id, 'create', `${data.category}: ${formatNPR(amountPaisa)}`);
+      } else if (type === 'contractor') {
+        const id = generateId();
+        await db.contractors.add({
+          id,
+          name: data.name.trim(),
+          specialty: data.specialty.trim(),
+          phone: data.phone.trim(),
+          notes: data.notes.trim(),
+          is_active: 1,
+          created_at: nowISO()
+        });
+        await logAudit('contractor', id, 'create', `Added contractor ${data.name}`);
+      } else if (type === 'distribution') {
+        const id = generateId();
+        const amountPaisa = nprToPaisa(data.amount_npr);
+        await db.owner_distributions.add({
+          id,
+          owner_id: data.owner_id,
+          building_id: data.building_id || '',
+          dist_type: data.dist_type,
+          amount_paisa: amountPaisa,
+          dist_date_ad: data.dist_date_ad,
+          notes: data.notes.trim(),
+          created_at: nowISO()
+        });
+        await logAudit('owner_distribution', id, 'create', `${data.dist_type}: ${formatNPR(amountPaisa)}`);
+      }
+
+      form.reset();
+      await renderFinance(container);
+      onDataChanged();
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
-
-    form.reset();
-    await renderFinance(container);
-    onDataChanged();
   });
 
   return renderFinance(container);
@@ -122,6 +130,7 @@ export async function renderFinance(container) {
     const bldMap = Object.fromEntries(buildings.map((b) => [b.id, b.name]));
     const ownMap = Object.fromEntries(owners.map((o) => [o.id, o.name]));
     const conMap = Object.fromEntries(contractors.map((c) => [c.id, c.name]));
+    const todayNepal = getTodayADNepal();
 
     const tabs = [
       { id: 'expenses', label: `Expenses (${expenses.length})` },
@@ -193,7 +202,7 @@ export async function renderFinance(container) {
               <input name="amount_npr" type="number" step="0.01" placeholder="50000" required />
             </label>
             <label class="field">Date (AD) *
-              <input name="dist_date_ad" type="date" value="${new Date().toISOString().slice(0, 10)}" required />
+              <input name="dist_date_ad" type="date" value="${todayNepal}" required />
             </label>
             <label class="field">Notes (Optional)
               <input name="notes" placeholder="e.g., Monthly family distribution" />
@@ -251,7 +260,7 @@ export async function renderFinance(container) {
               <input name="amount_npr" type="number" step="0.01" placeholder="2500" required />
             </label>
             <label class="field">Date (AD) *
-              <input name="expense_date_ad" type="date" value="${new Date().toISOString().slice(0, 10)}" required />
+              <input name="expense_date_ad" type="date" value="${todayNepal}" required />
             </label>
             <label class="field">Status
               <select name="status">
