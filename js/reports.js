@@ -1,10 +1,12 @@
-// js/reports.js — BS Month, Shrawan–Ashadh Fiscal Year Filters, Equity Split & CSV Exports (v5)
+// js/reports.js — BS Month, Shrawan–Ashadh Fiscal Year Filters, Shop Sheet Lookup, Equity Split & CSV Exports
 import { db, formatNPR } from './db.js';
 import { getTodayADNepal, adToBsString } from './bsdate.js';
 
 let activeSubTab = 'summary';
 let filterMode = 'all'; // 'all' | 'fy' | 'month'
 let filterValue = '';
+let selectedShopId = '';
+let statusFilter = 'all'; // 'all' | 'completed' | 'reversed'
 
 const BS_MONTHS = [
   'Baisakh', 'Jestha', 'Ashadh', 'Shrawan', 'Bhadra', 'Ashwin',
@@ -145,6 +147,53 @@ function collectFilterOptions(allTx, expenses, dists) {
   return { fyList, monthList, todayMeta };
 }
 
+function buildShopPaymentRows(shopId, fTx, agreements, tenants, buildings, shopMap) {
+  const bldMap = Object.fromEntries(buildings.map((b) => [b.id, b.name]));
+  const tenantMap = Object.fromEntries(tenants.map((t) => [t.id, t]));
+  const shop = shopMap[shopId];
+  const activeAg = agreements.find((a) => a.shop_id === shopId && a.status === 'active')
+    || agreements.find((a) => a.shop_id === shopId);
+
+  const paymentTypes = new Set(['rent_payment', 'electricity_payment', 'water_payment']);
+  const rows = fTx
+    .filter((tx) => tx.shop_id === shopId && paymentTypes.has(tx.tx_type))
+    .sort((a, b) => (b.tx_date_ad || '').localeCompare(a.tx_date_ad || '') || (b.created_at || '').localeCompare(a.created_at || ''))
+    .map((tx) => {
+      const rentPaisa = tx.tx_type === 'rent_payment' ? Number(tx.amount_paisa || 0) : 0;
+      const utilPaisa = (tx.tx_type === 'electricity_payment' || tx.tx_type === 'water_payment')
+        ? Number(tx.amount_paisa || 0)
+        : 0;
+      const statusLabel = tx.status === 'reversed' ? 'Reversed' : 'Completed';
+      const bsDate = adToBsString(tx.tx_date_ad) || '';
+      const methodLabel = (tx.payment_method || '').replace(/_/g, ' ');
+      const utilTag = tx.tx_type === 'electricity_payment' ? '[Elec] ' : (tx.tx_type === 'water_payment' ? '[Water] ' : '');
+      const notesCombined = `${utilTag}${tx.notes || ''}`.trim();
+
+      return {
+        receiptNo: tx.receipt_no || '-',
+        dateAd: tx.tx_date_ad || '',
+        dateBs: bsDate,
+        period: tx.period_label || (bsDate ? bsDate.slice(0, 7) : ''),
+        rentPaisa,
+        utilPaisa,
+        totalPaisa: rentPaisa + utilPaisa,
+        status: statusLabel,
+        method: methodLabel,
+        notes: notesCombined,
+        tenantName: tenantMap[tx.tenant_id]?.name || tenantMap[activeAg?.tenant_id]?.name || '-',
+        buildingName: bldMap[shop?.building_id] || '-'
+      };
+    });
+
+  return {
+    shop,
+    activeAg,
+    tenantName: activeAg ? (tenantMap[activeAg.tenant_id]?.name || '-') : '-',
+    buildingName: bldMap[shop?.building_id] || '-',
+    rows
+  };
+}
+
 export function initReportsModule(container) {
   container.addEventListener('click', async (e) => {
     const tabBtn = e.target.closest('[data-rep-subtab]');
@@ -170,6 +219,12 @@ export function initReportsModule(container) {
       await renderReports(container);
     } else if (e.target.id === 'rep-filter-value') {
       filterValue = e.target.value;
+      await renderReports(container);
+    } else if (e.target.id === 'rep-shop-select') {
+      selectedShopId = e.target.value;
+      await renderReports(container);
+    } else if (e.target.id === 'rep-status-filter') {
+      statusFilter = e.target.value;
       await renderReports(container);
     }
   });
@@ -199,7 +254,33 @@ async function handleExport(type) {
   const tenantMap = Object.fromEntries(tenants.map((t) => [t.id, t]));
   const ownMap = Object.fromEntries(owners.map((o) => [o.id, o.name]));
 
-  if (type === 'outstanding') {
+  if (type === 'shop_sheet') {
+    const targetShopId = selectedShopId || shops[0]?.id || '';
+    const { shop, tenantName, buildingName, rows } = buildShopPaymentRows(targetShopId, fTx, agreements, tenants, buildings, shopMap);
+    const filteredRows = statusFilter === 'all'
+      ? rows
+      : rows.filter((r) => r.status.toLowerCase() === statusFilter);
+    const csvRows = filteredRows.map((r) => [
+      r.receiptNo,
+      shop?.display_code || '',
+      buildingName,
+      tenantName,
+      r.dateAd,
+      r.dateBs,
+      r.period,
+      paisaToDecimal(r.rentPaisa),
+      paisaToDecimal(r.utilPaisa),
+      paisaToDecimal(r.totalPaisa),
+      r.status,
+      r.method,
+      r.notes
+    ]);
+    downloadCSV(
+      `idcrent-shop-payments-${shop?.display_code || 'shop'}-${tag}.csv`,
+      ['Receipt No', 'Shop Code', 'Building', 'Tenant', 'Payment Date (AD)', 'Date (BS)', 'Period', 'Rent (NPR)', 'Utilities (NPR)', 'Total (NPR)', 'Payment Status', 'Method', 'Notes'],
+      csvRows
+    );
+  } else if (type === 'outstanding') {
     const rows = agreements
       .filter((a) => a.status === 'active')
       .map((a) => {
@@ -308,6 +389,10 @@ export async function renderReports(container) {
     const ownMap = Object.fromEntries(owners.map((o) => [o.id, o.name]));
     const activeShares = shares.filter((s) => !s.deleted_at);
 
+    if (!selectedShopId && shops.length > 0) {
+      selectedShopId = shops[0].id;
+    }
+
     const activeAgreements = agreements.filter((a) => a.status === 'active');
     const rentTotals = computeRentBalance(fTx);
     const elecTotals = computeUtilBalance(fTx, 'electricity');
@@ -351,6 +436,7 @@ export async function renderReports(container) {
     `;
 
     const tabs = [
+      { id: 'sheet', label: 'Sheet View' },
       { id: 'summary', label: 'Summary' },
       { id: 'outstanding', label: 'Outstanding' },
       { id: 'equity', label: 'Equity Split' },
@@ -359,7 +445,105 @@ export async function renderReports(container) {
 
     let bodyHtml = '';
 
-    if (activeSubTab === 'summary') {
+    if (activeSubTab === 'sheet') {
+      const { activeAg, tenantName, buildingName, rows } = buildShopPaymentRows(
+        selectedShopId, fTx, agreements, tenants, buildings, shopMap
+      );
+      const visibleRows = statusFilter === 'all'
+        ? rows
+        : rows.filter((r) => r.status.toLowerCase() === statusFilter);
+
+      const completedRows = rows.filter((r) => r.status === 'Completed');
+      const rentPaidPaisa = completedRows.reduce((s, r) => s + r.rentPaisa, 0);
+      const utilPaidPaisa = completedRows.reduce((s, r) => s + r.utilPaisa, 0);
+      const totalPaidPaisa = rentPaidPaisa + utilPaidPaisa;
+
+      bodyHtml = `
+        <section class="card">
+          <div class="row" style="gap:8px; flex-wrap:wrap;">
+            <select id="rep-shop-select" style="flex:1 1 170px;">
+              ${shops.length === 0
+                ? '<option value="">No shops</option>'
+                : shops.map((s) => `<option value="${s.id}" ${s.id === selectedShopId ? 'selected' : ''}>${escapeHtml(s.display_code)} · ${escapeHtml(bldMap[s.building_id] || '')}</option>`).join('')}
+            </select>
+            <select id="rep-status-filter" style="flex:1 1 130px;">
+              <option value="all" ${statusFilter === 'all' ? 'selected' : ''}>All Statuses</option>
+              <option value="completed" ${statusFilter === 'completed' ? 'selected' : ''}>Completed</option>
+              <option value="reversed" ${statusFilter === 'reversed' ? 'selected' : ''}>Reversed</option>
+            </select>
+          </div>
+          <p class="muted" style="margin-top:8px;">
+            Tenant: <strong>${escapeHtml(tenantName)}</strong> · Building: <strong>${escapeHtml(buildingName)}</strong>
+            ${activeAg ? ` · Rate: <strong>${formatNPR(activeAg.monthly_rent_paisa)}/mo</strong>` : ''}
+          </p>
+          <div class="stat-grid">
+            <div class="stat-box">
+              <div class="stat-label">Rent Paid</div>
+              <div class="stat-value" style="font-size:0.98rem;">${formatNPR(rentPaidPaisa)}</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Utilities Paid</div>
+              <div class="stat-value" style="font-size:0.98rem;">${formatNPR(utilPaidPaisa)}</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Total Paid</div>
+              <div class="stat-value" style="font-size:0.98rem; color:var(--success);">${formatNPR(totalPaidPaisa)}</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-label">Entries</div>
+              <div class="stat-value" style="font-size:0.98rem;">${visibleRows.length}</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" style="padding:10px;">
+          <div class="row" style="margin-bottom:8px;">
+            <h2 style="font-size:1rem;">Payment Spreadsheet</h2>
+            <button class="btn btn-sm btn-primary" data-export-csv="shop_sheet">Export Shop CSV</button>
+          </div>
+          <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
+            <table style="width:100%; min-width:740px; border-collapse:collapse; font-size:0.84rem;">
+              <thead>
+                <tr style="background:var(--surface-2, #1e293b); color:#fff; text-align:left;">
+                  <th style="padding:8px; border:1px solid var(--border);">Receipt</th>
+                  <th style="padding:8px; border:1px solid var(--border);">Payment Date</th>
+                  <th style="padding:8px; border:1px solid var(--border);">BS Date</th>
+                  <th style="padding:8px; border:1px solid var(--border);">Period</th>
+                  <th style="padding:8px; border:1px solid var(--border); text-align:right;">Rent (NPR)</th>
+                  <th style="padding:8px; border:1px solid var(--border); text-align:right;">Utilities (NPR)</th>
+                  <th style="padding:8px; border:1px solid var(--border); text-align:right;">Total (NPR)</th>
+                  <th style="padding:8px; border:1px solid var(--border);">Status</th>
+                  <th style="padding:8px; border:1px solid var(--border);">Method / Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${visibleRows.length === 0
+                  ? `<tr><td colspan="9" class="muted" style="padding:12px; text-align:center; border:1px solid var(--border);">No payments recorded for this shop in the selected filter.</td></tr>`
+                  : visibleRows.map((r) => {
+                    const statusStyle = r.status === 'Reversed'
+                      ? 'color:var(--danger, #ef4444); font-weight:600;'
+                      : 'color:var(--success, #22c55e); font-weight:600;';
+                    const meta = [r.method, r.notes].filter(Boolean).join(' — ');
+                    return `
+                      <tr>
+                        <td style="padding:7px 8px; border:1px solid var(--border); white-space:nowrap;">${escapeHtml(r.receiptNo)}</td>
+                        <td style="padding:7px 8px; border:1px solid var(--border); white-space:nowrap;">${escapeHtml(r.dateAd)}</td>
+                        <td style="padding:7px 8px; border:1px solid var(--border); white-space:nowrap;">${escapeHtml(r.dateBs)}</td>
+                        <td style="padding:7px 8px; border:1px solid var(--border); white-space:nowrap;">${escapeHtml(r.period)}</td>
+                        <td style="padding:7px 8px; border:1px solid var(--border); text-align:right; white-space:nowrap;">${paisaToDecimal(r.rentPaisa)}</td>
+                        <td style="padding:7px 8px; border:1px solid var(--border); text-align:right; white-space:nowrap;">${paisaToDecimal(r.utilPaisa)}</td>
+                        <td style="padding:7px 8px; border:1px solid var(--border); text-align:right; font-weight:600; white-space:nowrap;">${paisaToDecimal(r.totalPaisa)}</td>
+                        <td style="padding:7px 8px; border:1px solid var(--border); white-space:nowrap; ${statusStyle}">${escapeHtml(r.status)}</td>
+                        <td style="padding:7px 8px; border:1px solid var(--border);">${escapeHtml(meta)}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      `;
+    } else if (activeSubTab === 'summary') {
       bodyHtml = `
         <section class="card">
           <h2>Portfolio Summary</h2>
@@ -425,7 +609,6 @@ export async function renderReports(container) {
         </section>
       `;
     } else if (activeSubTab === 'equity') {
-      // Compute building-wise rent collected minus paid expenses, then split by ownership_shares
       const bldRows = buildings.map((b) => {
         const bShopIds = new Set(shops.filter((s) => s.building_id === b.id).map((s) => s.id));
         const bRentPaid = fTx
@@ -478,6 +661,7 @@ export async function renderReports(container) {
             Exports respect the active filter: <strong>${escapeHtml(periodLabel)}</strong>.
           </p>
           <div class="form-stack">
+            <button class="btn btn-primary" data-export-csv="shop_sheet">Export Selected Shop Ledger (.csv)</button>
             <button class="btn btn-primary" data-export-csv="outstanding">Export Outstanding Balances (.csv)</button>
             <button class="btn btn-primary" data-export-csv="transactions">Export Transaction Ledger (.csv)</button>
             <button class="btn btn-primary" data-export-csv="expenses">Export Expense Register (.csv)</button>
