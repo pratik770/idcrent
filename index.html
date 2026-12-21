@@ -8,11 +8,24 @@
   <meta name="theme-color" content="#1e293b" />
   <title>IDCRent – Property Management</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="stylesheet" href="./css/styles.css?v=32" />
+  <link rel="stylesheet" href="./css/styles.css?v=__VERSION__" />
   <script src="https://cdn.jsdelivr.net/npm/dexie@4.0.8/dist/dexie.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 </head>
 <body>
+  <!-- Optional Local PIN Lock Screen -->
+  <div id="pin-lock-screen" class="modal-backdrop" style="display:none; z-index:200;">
+    <div class="modal-card">
+      <h2>IDCRent Locked</h2>
+      <p class="muted" style="margin:6px 0 12px;">Enter your local PIN to unlock portfolio records.</p>
+      <div class="form-stack">
+        <input id="pin-unlock-input" type="password" inputmode="numeric" maxlength="8" placeholder="Enter PIN" style="text-align:center; letter-spacing:0.25em; font-size:1.15rem;" />
+        <button id="pin-unlock-btn" class="btn btn-primary" style="width:100%;">Unlock</button>
+        <p id="pin-unlock-error" class="muted" style="color:var(--danger);"></p>
+      </div>
+    </div>
+  </div>
+
   <header>
     <div class="row">
       <span class="brand">IDCRent</span>
@@ -30,9 +43,17 @@
           <span id="backup-status" class="badge badge-warn">No backup yet</span>
         </div>
         <p id="today-bs-date" class="muted" style="margin-top:6px;">Today: loading...</p>
-        <p class="muted" style="margin-top:6px;">
-          All business records are stored locally on this device using IndexedDB. No cloud database is connected.
-        </p>
+
+        <!-- Dashboard BS Month / Fiscal-Year Filter -->
+        <div class="row" style="margin-top:10px; gap:8px;">
+          <select id="dash-filter-mode" style="flex:1 1 130px;">
+            <option value="all">All Time</option>
+            <option value="fy">Fiscal Year (BS)</option>
+            <option value="month">BS Month</option>
+          </select>
+          <select id="dash-filter-value" style="flex:1 1 140px; display:none;"></select>
+        </div>
+
         <div class="stat-grid">
           <div class="stat-box">
             <div class="stat-label">Buildings</div>
@@ -55,11 +76,11 @@
 
       <section class="card">
         <div class="row">
-          <h2>Expenses, Contractors &amp; Payouts</h2>
+          <h2>Expenses, Handovers &amp; Owners</h2>
           <button id="open-ops-btn" class="btn btn-primary btn-sm">Open Ops</button>
         </div>
         <p class="muted" style="margin-top:6px;">
-          Log repairs, salaries, contractor contacts, and family owner payouts.
+          Log repairs, salaries, cash handovers, contractor contacts, and family owner payouts.
         </p>
       </section>
 
@@ -69,7 +90,7 @@
           <button id="open-reports-btn" class="btn btn-primary btn-sm">Open Reports</button>
         </div>
         <p class="muted" style="margin-top:6px;">
-          View occupancy, outstanding balances, and download Excel-ready CSV files.
+          View occupancy, outstanding balances, owner equity splits, and Excel-ready CSV files.
         </p>
       </section>
     </div>
@@ -84,6 +105,23 @@
 
     <!-- System View -->
     <div id="view-system" class="view">
+      <section class="card">
+        <h2>App PIN Lock (Local Security)</h2>
+        <p id="pin-status" class="muted" style="margin-top:4px;">Checking PIN status...</p>
+        <div class="form-stack">
+          <label class="field">
+            New PIN (4–8 digits)
+            <input id="pin-setup-input" type="password" inputmode="numeric" maxlength="8" placeholder="e.g., 1234" />
+          </label>
+          <div class="row">
+            <button id="pin-save-btn" class="btn btn-primary" style="flex:1;">Set / Change PIN</button>
+            <button id="pin-lock-now-btn" class="btn" style="flex:1; display:none;">Lock Now</button>
+            <button id="pin-disable-btn" class="btn btn-danger" style="flex:1; display:none;">Disable PIN</button>
+          </div>
+          <p id="pin-feedback" class="muted"></p>
+        </div>
+      </section>
+
       <section class="card">
         <h2>Export Encrypted Backup</h2>
         <p class="muted" style="margin-top:4px;">
@@ -119,6 +157,23 @@
       </section>
 
       <section class="card">
+        <h2>Sync Delta Export / Import (Note 8 Ready)</h2>
+        <p id="sync-device-info" class="muted" style="margin-top:4px;">Device ID: loading...</p>
+        <p class="muted" style="margin-top:4px;">
+          Exports only records changed since your last sync. Importing merges changes using last-write-wins without wiping existing data.
+        </p>
+        <div class="form-stack">
+          <button id="export-delta-btn" class="btn btn-primary">Export Sync Delta (.json)</button>
+          <label class="field">
+            Import Sync Delta File (.json)
+            <input id="import-delta-file" type="file" accept=".json,application/json" />
+          </label>
+          <button id="import-delta-btn" class="btn">Merge Sync Delta</button>
+          <p id="sync-feedback" class="muted"></p>
+        </div>
+      </section>
+
+      <section class="card">
         <h2>Device Storage &amp; Offline Status</h2>
         <p id="storage-info" class="muted" style="margin-top:6px;">Checking storage...</p>
         <p id="app-version-info" class="muted" style="margin-top:10px; margin-bottom:10px;">Version: checking...</p>
@@ -148,7 +203,7 @@
           <button id="refresh-audit-btn" class="btn btn-sm">Refresh</button>
         </div>
         <p class="muted" style="margin-top:6px;">
-          Every create, payment, reversal, meter reading, and zero-payment visit recorded on this device.
+          Every create, payment, reversal, meter reading, handover, and zero-payment visit recorded on this device.
         </p>
         <div id="audit-log-list" class="list"></div>
       </section>
@@ -182,7 +237,7 @@
     </button>
   </nav>
 
-  <!-- Shop QR Modal (used by js/properties.js) -->
+  <!-- Shop QR Modal -->
   <div id="qr-modal" class="modal-backdrop" style="display:none;" onclick="if(event.target===this)this.style.display='none'">
     <div class="modal-card">
       <h2 id="qr-title">Shop QR</h2>
