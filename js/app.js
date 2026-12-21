@@ -184,12 +184,31 @@ if (restoreBtn) {
 
 if (updateBtn) {
   updateBtn.addEventListener('click', async () => {
-    if (!('serviceWorker' in navigator)) return;
-    const reg = await navigator.serviceWorker.getRegistration();
-    if (reg) {
-      await reg.update();
-      updateBtn.textContent = 'Update checked — reloading...';
-      setTimeout(() => location.reload(), 600);
+    updateBtn.disabled = true;
+    updateBtn.textContent = 'Clearing cache & updating...';
+
+    try {
+      // 1. Delete all Cache Storage entries (app shell files only — IndexedDB is untouched)
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((key) => caches.delete(key)));
+      }
+
+      // 2. Unregister all service workers so the next reload fetches fresh files
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((reg) => reg.unregister()));
+      }
+
+      updateBtn.textContent = 'Reloading fresh version...';
+      // 3. Cache-busting query param forces iOS PWA shell to refetch index.html
+      const url = new URL(location.href);
+      url.searchParams.set('v', Date.now());
+      location.replace(url.toString());
+    } catch (err) {
+      updateBtn.disabled = false;
+      updateBtn.textContent = 'Check for App Update';
+      alert('Update failed: ' + err.message);
     }
   });
 }
