@@ -41,9 +41,8 @@ function computeBalance(txList) {
       charged += Number(tx.amount_paisa || 0);
     } else if (tx.tx_type === 'rent_payment') {
       paid += Number(tx.amount_paisa || 0);
-    } else if (tx.tx_type === 'reversal') {
-      paid += Number(tx.amount_paisa || 0); // stored as negative paisa
     }
+    // Skip 'reversal' entries here because the original payment is already marked 'reversed'
   }
   return {
     charged,
