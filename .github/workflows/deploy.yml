@@ -28,6 +28,9 @@ jobs:
         run: |
           VER="${GITHUB_SHA::7}"
           sed -i "s/__VERSION__/${VER}/g" sw.js index.html
+          sed -i -E "s|(src=\"\.\/js\/[^\"?]+)\.js\"|\1.js?v=${VER}\"|g" index.html
+          sed -i -E "s|(from '\.\/[^'?]+)\.js'|\1.js?v=${VER}'|g" js/*.js
+          sed -i -E "s|('\.\/js\/[^'?]+)\.js'|\1.js?v=${VER}'|g" sw.js
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
