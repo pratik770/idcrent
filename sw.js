@@ -7,6 +7,7 @@ const ASSETS = [
   './js/db.js',
   './js/sync.js',
   './js/bsdate.js',
+  './js/bspicker.js',
   './js/properties.js',
   './js/tenants.js',
   './js/collect.js',
