@@ -1,6 +1,7 @@
-// js/finance.js — Expenses, Contractors, Cash Handovers, Owners & Equity Shares (v5)
+// js/finance.js — Expenses, Contractors, Cash Handovers, Owners & Equity Shares (v5 + BS Picker)
 import { db, generateId, nprToPaisa, formatNPR, stampSyncMeta } from './db.js';
 import { getTodayADNepal } from './bsdate.js';
+import { enhanceBsDatePickers } from './bspicker.js';
 
 let activeSubTab = 'expenses';
 let onDataChanged = () => {};
@@ -267,8 +268,8 @@ export async function renderFinance(container) {
             <label class="field">Amount (NPR) *
               <input name="amount_npr" type="number" step="0.01" placeholder="2500" required />
             </label>
-            <label class="field">Date (AD) *
-              <input name="expense_date_ad" type="date" value="${getTodayADNepal()}" required />
+            <label class="field">Date (AD / BS) *
+              <input name="expense_date_ad" type="date" data-bs-picker value="${getTodayADNepal()}" required />
             </label>
             <label class="field">Contractor / Vendor (Optional)
               <select name="contractor_id">
@@ -341,8 +342,8 @@ export async function renderFinance(container) {
                 <option value="khalti">Khalti</option>
               </select>
             </label>
-            <label class="field">Date (AD) *
-              <input name="handover_date_ad" type="date" value="${getTodayADNepal()}" required />
+            <label class="field">Date (AD / BS) *
+              <input name="handover_date_ad" type="date" data-bs-picker value="${getTodayADNepal()}" required />
             </label>
             <label class="field">Status
               <select name="status">
@@ -456,8 +457,8 @@ export async function renderFinance(container) {
             <label class="field">Amount (NPR) *
               <input name="amount_npr" type="number" step="0.01" placeholder="50000" required />
             </label>
-            <label class="field">Date (AD) *
-              <input name="dist_date_ad" type="date" value="${getTodayADNepal()}" required />
+            <label class="field">Date (AD / BS) *
+              <input name="dist_date_ad" type="date" data-bs-picker value="${getTodayADNepal()}" required />
             </label>
             <label class="field">Notes (Optional)
               <input name="notes" placeholder="e.g., Poush distribution" />
@@ -524,6 +525,7 @@ export async function renderFinance(container) {
       </div>
       ${bodyHtml}
     `;
+    enhanceBsDatePickers(container);
   } catch (err) {
     container.innerHTML = `<section class="card"><h2>Finance Load Error</h2><p class="muted">${escapeHtml(err.message)}</p></section>`;
   }
