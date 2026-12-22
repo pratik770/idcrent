@@ -1,17 +1,23 @@
-// js/reports.js — BS Month, Shrawan–Ashadh Fiscal Year Filters, Shop Sheet Lookup, Equity Split & CSV Exports
-import { db, formatNPR } from './db.js';
+// js/reports.js — BS Month, Shrawan–Ashadh Fiscal Year Filters, Shop Sheet Lookup + Inline Edit + BS Picker
+import { db, formatNPR, nprToPaisa, generateId, stampSyncMeta } from './db.js';
 import { getTodayADNepal, adToBsString } from './bsdate.js';
+import { enhanceBsDatePickers } from './bspicker.js';
 
 let activeSubTab = 'summary';
 let filterMode = 'all'; // 'all' | 'fy' | 'month'
 let filterValue = '';
 let selectedShopId = '';
 let statusFilter = 'all'; // 'all' | 'completed' | 'reversed'
+let editingTxId = null;
 
 const BS_MONTHS = [
   'Baisakh', 'Jestha', 'Ashadh', 'Shrawan', 'Bhadra', 'Ashwin',
   'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra'
 ];
+
+function nowISO() {
+  return new Date().toISOString();
+}
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -82,15 +88,20 @@ function getFilterTag() {
 function computeRentBalance(txList) {
   let charged = 0;
   let paid = 0;
+  let opening = 0;
   for (const tx of txList) {
     if (tx.status === 'reversed') continue;
-    if (tx.tx_type === 'opening_balance_rent' || tx.tx_type === 'rent_charge') {
+    if (tx.tx_type === 'opening_balance_rent') {
+      const amt = Number(tx.amount_paisa || 0);
+      opening += amt;
+      charged += amt;
+    } else if (tx.tx_type === 'rent_charge') {
       charged += Number(tx.amount_paisa || 0);
     } else if (tx.tx_type === 'rent_payment') {
       paid += Number(tx.amount_paisa || 0);
     }
   }
-  return { charged, paid, outstanding: charged - paid };
+  return { opening, charged, paid, outstanding: charged - paid };
 }
 
 function computeUtilBalance(txList, type) {
@@ -116,6 +127,44 @@ function computeDepositBalance(txList) {
     else if (tx.tx_type === 'deposit_refund') refunded += amt;
   }
   return { received, deducted, refunded, held: received - deducted - refunded };
+}
+
+async function reconcileAgreementPeriods(agreementId) {
+  if (!agreementId) return;
+  const [allPeriods, txList] = await Promise.all([
+    db.rent_periods.where('agreement_id').equals(agreementId).toArray(),
+    db.transactions.where('agreement_id').equals(agreementId).toArray()
+  ]);
+
+  const periods = allPeriods.filter((p) => p.status !== 'reversed');
+  if (periods.length === 0) return;
+
+  const { opening, paid } = computeRentBalance(txList);
+  let remainingPayment = Math.max(0, paid - opening);
+
+  periods.sort((a, b) => {
+    const byDue = (a.due_date_ad || '').localeCompare(b.due_date_ad || '');
+    return byDue !== 0 ? byDue : (a.created_at || '').localeCompare(b.created_at || '');
+  });
+
+  const updates = [];
+  for (const p of periods) {
+    const due = Number(p.amount_due_paisa || 0);
+    const allocated = Math.min(due, remainingPayment);
+    remainingPayment -= allocated;
+
+    let status = 'unpaid';
+    if (due === 0 || allocated >= due) status = 'paid';
+    else if (allocated > 0) status = 'partial';
+
+    if (p.amount_paid_paisa !== allocated || p.status !== status) {
+      updates.push({ ...p, amount_paid_paisa: allocated, status });
+    }
+  }
+
+  if (updates.length > 0) {
+    await db.rent_periods.bulkPut(updates);
+  }
 }
 
 function collectFilterOptions(allTx, expenses, dists) {
@@ -170,6 +219,8 @@ function buildShopPaymentRows(shopId, fTx, agreements, tenants, buildings, shopM
       const notesCombined = `${utilTag}${tx.notes || ''}`.trim();
 
       return {
+        id: tx.id,
+        txType: tx.tx_type,
         receiptNo: tx.receipt_no || '-',
         dateAd: tx.tx_date_ad || '',
         dateBs: bsDate,
@@ -199,6 +250,23 @@ export function initReportsModule(container) {
     const tabBtn = e.target.closest('[data-rep-subtab]');
     if (tabBtn) {
       activeSubTab = tabBtn.dataset.repSubtab;
+      editingTxId = null;
+      await renderReports(container);
+      return;
+    }
+
+    const editBtn = e.target.closest('[data-edit-tx]');
+    if (editBtn) {
+      editingTxId = editBtn.dataset.editTx;
+      await renderReports(container);
+      const editCard = container.querySelector('#rep-edit-card');
+      if (editCard) editCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
+    const cancelEditBtn = e.target.closest('[data-cancel-edit]');
+    if (cancelEditBtn) {
+      editingTxId = null;
       await renderReports(container);
       return;
     }
@@ -216,16 +284,76 @@ export function initReportsModule(container) {
       if (filterMode === 'fy') filterValue = todayMeta ? todayMeta.fy : '';
       else if (filterMode === 'month') filterValue = todayMeta ? todayMeta.monthKey : '';
       else filterValue = '';
+      editingTxId = null;
       await renderReports(container);
     } else if (e.target.id === 'rep-filter-value') {
       filterValue = e.target.value;
+      editingTxId = null;
       await renderReports(container);
     } else if (e.target.id === 'rep-shop-select') {
       selectedShopId = e.target.value;
+      editingTxId = null;
       await renderReports(container);
     } else if (e.target.id === 'rep-status-filter') {
       statusFilter = e.target.value;
+      editingTxId = null;
       await renderReports(container);
+    }
+  });
+
+  container.addEventListener('submit', async (e) => {
+    const form = e.target;
+    if (form.dataset.rform !== 'edit-tx') return;
+    e.preventDefault();
+
+    const submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+      const data = Object.fromEntries(new FormData(form).entries());
+      const tx = await db.transactions.get(data.tx_id);
+      if (!tx) {
+        alert('Transaction not found.');
+        return;
+      }
+
+      const amountPaisa = nprToPaisa(data.amount_npr);
+      if (amountPaisa <= 0) {
+        alert('Amount must be greater than 0.');
+        return;
+      }
+
+      const updated = await stampSyncMeta({
+        ...tx,
+        amount_paisa: amountPaisa,
+        tx_date_ad: data.tx_date_ad,
+        period_label: data.period_label.trim(),
+        payment_method: data.payment_method,
+        status: data.status,
+        notes: data.notes.trim()
+      }, false);
+
+      await db.transactions.put(updated);
+      await db.audit_logs.add({
+        id: generateId(),
+        timestamp: nowISO(),
+        entity_type: 'transaction',
+        entity_id: tx.id,
+        action: 'edit',
+        summary: `Edited ${tx.receipt_no || tx.tx_type}: ${formatNPR(tx.amount_paisa)} → ${formatNPR(amountPaisa)} (${data.status})`,
+        actor_id: 'local-super-admin'
+      });
+
+      if (tx.agreement_id && tx.tx_type === 'rent_payment') {
+        await reconcileAgreementPeriods(tx.agreement_id);
+      }
+
+      editingTxId = null;
+      await renderReports(container);
+    } catch (err) {
+      alert('Update failed: ' + err.message);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 
@@ -458,6 +586,52 @@ export async function renderReports(container) {
       const utilPaidPaisa = completedRows.reduce((s, r) => s + r.utilPaisa, 0);
       const totalPaidPaisa = rentPaidPaisa + utilPaidPaisa;
 
+      let editCardHtml = '';
+      if (editingTxId) {
+        const txToEdit = allTx.find((t) => t.id === editingTxId);
+        if (txToEdit) {
+          const methods = ['cash', 'bank_transfer', 'bank_qr', 'esewa', 'khalti', 'cheque'];
+          editCardHtml = `
+            <section id="rep-edit-card" class="card" style="border-color: var(--primary, #2563eb);">
+              <div class="row" style="margin-bottom:8px;">
+                <h2 style="font-size:1rem;">Edit Payment · ${escapeHtml(txToEdit.receipt_no || txToEdit.tx_type.replace(/_/g, ' '))}</h2>
+                <button type="button" class="btn btn-sm" data-cancel-edit="1">Cancel</button>
+              </div>
+              <form class="form-stack" data-rform="edit-tx">
+                <input type="hidden" name="tx_id" value="${escapeHtml(txToEdit.id)}" />
+                <label class="field">Amount (NPR) *
+                  <input name="amount_npr" type="number" step="0.01" value="${paisaToDecimal(txToEdit.amount_paisa)}" required />
+                </label>
+                <label class="field">Payment Date (AD / BS) *
+                  <input name="tx_date_ad" type="date" data-bs-picker value="${escapeHtml(txToEdit.tx_date_ad || getTodayADNepal())}" required />
+                </label>
+                <label class="field">Period Label (e.g., Poush 2083)
+                  <input name="period_label" type="text" value="${escapeHtml(txToEdit.period_label || '')}" placeholder="Optional" />
+                </label>
+                <label class="field">Payment Method
+                  <select name="payment_method">
+                    ${methods.map((m) => `<option value="${m}" ${txToEdit.payment_method === m ? 'selected' : ''}>${m.replace(/_/g, ' ')}</option>`).join('')}
+                  </select>
+                </label>
+                <label class="field">Status
+                  <select name="status">
+                    <option value="completed" ${txToEdit.status !== 'reversed' ? 'selected' : ''}>Completed</option>
+                    <option value="reversed" ${txToEdit.status === 'reversed' ? 'selected' : ''}>Reversed</option>
+                  </select>
+                </label>
+                <label class="field">Notes / Remarks
+                  <input name="notes" type="text" value="${escapeHtml(txToEdit.notes || '')}" placeholder="Optional" />
+                </label>
+                <div class="row" style="gap:8px;">
+                  <button type="submit" class="btn btn-primary" style="flex:1;">Save Changes</button>
+                  <button type="button" class="btn" data-cancel-edit="1" style="flex:1;">Cancel</button>
+                </div>
+              </form>
+            </section>
+          `;
+        }
+      }
+
       bodyHtml = `
         <section class="card">
           <div class="row" style="gap:8px; flex-wrap:wrap;">
@@ -496,13 +670,15 @@ export async function renderReports(container) {
           </div>
         </section>
 
+        ${editCardHtml}
+
         <section class="card" style="padding:10px;">
           <div class="row" style="margin-bottom:8px;">
             <h2 style="font-size:1rem;">Payment Spreadsheet</h2>
             <button class="btn btn-sm btn-primary" data-export-csv="shop_sheet">Export Shop CSV</button>
           </div>
           <div style="overflow-x:auto; -webkit-overflow-scrolling:touch;">
-            <table style="width:100%; min-width:740px; border-collapse:collapse; font-size:0.84rem;">
+            <table style="width:100%; min-width:810px; border-collapse:collapse; font-size:0.84rem;">
               <thead>
                 <tr style="background:var(--surface-2, #1e293b); color:#fff; text-align:left;">
                   <th style="padding:8px; border:1px solid var(--border);">Receipt</th>
@@ -514,11 +690,12 @@ export async function renderReports(container) {
                   <th style="padding:8px; border:1px solid var(--border); text-align:right;">Total (NPR)</th>
                   <th style="padding:8px; border:1px solid var(--border);">Status</th>
                   <th style="padding:8px; border:1px solid var(--border);">Method / Notes</th>
+                  <th style="padding:8px; border:1px solid var(--border); text-align:center;">Action</th>
                 </tr>
               </thead>
               <tbody>
                 ${visibleRows.length === 0
-                  ? `<tr><td colspan="9" class="muted" style="padding:12px; text-align:center; border:1px solid var(--border);">No payments recorded for this shop in the selected filter.</td></tr>`
+                  ? `<tr><td colspan="10" class="muted" style="padding:12px; text-align:center; border:1px solid var(--border);">No payments recorded for this shop in the selected filter.</td></tr>`
                   : visibleRows.map((r) => {
                     const statusStyle = r.status === 'Reversed'
                       ? 'color:var(--danger, #ef4444); font-weight:600;'
@@ -535,6 +712,9 @@ export async function renderReports(container) {
                         <td style="padding:7px 8px; border:1px solid var(--border); text-align:right; font-weight:600; white-space:nowrap;">${paisaToDecimal(r.totalPaisa)}</td>
                         <td style="padding:7px 8px; border:1px solid var(--border); white-space:nowrap; ${statusStyle}">${escapeHtml(r.status)}</td>
                         <td style="padding:7px 8px; border:1px solid var(--border);">${escapeHtml(meta)}</td>
+                        <td style="padding:7px 8px; border:1px solid var(--border); text-align:center; white-space:nowrap;">
+                          <button type="button" class="btn btn-sm" data-edit-tx="${escapeHtml(r.id)}">Edit</button>
+                        </td>
                       </tr>
                     `;
                   }).join('')}
@@ -678,6 +858,7 @@ export async function renderReports(container) {
       </div>
       ${bodyHtml}
     `;
+    enhanceBsDatePickers(container);
   } catch (err) {
     container.innerHTML = `<section class="card"><h2>Reports Load Error</h2><p class="muted">${escapeHtml(err.message)}</p></section>`;
   }
